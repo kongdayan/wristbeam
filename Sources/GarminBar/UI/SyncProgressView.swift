@@ -26,7 +26,11 @@ struct SyncProgressView: View {
         }
     }
     private var watch: some View { stage("手表", model.workflow.connectionTitle, date(model.lastReceivedAt), "applewatch", model.bluetooth.isConnected) }
-    private var local: some View { stage("本地", model.workflow.storageTitle, date(model.lastLocalSavedAt), "externaldrive", model.workflow.hasLocalData && !model.workflow.storageFailed) }
+    private var local: some View {
+        let countSummary = L10n.format("{0} 份原始文件 · {1}", String(model.localDataSummary.fitFiles), model.localDataSummary.sizeText)
+        let detail = model.localDataSummary.fitFiles > 0 ? countSummary : date(model.lastLocalSavedAt)
+        return stage("本地", model.workflow.storageTitle, detail, "externaldrive", model.workflow.hasLocalData && !model.workflow.storageFailed)
+    }
     private var cloud: some View {
         stage("云端", model.cloudSyncEnabled ? model.workflow.accountTitle : "未启用", model.cloudSyncEnabled ? model.workflow.transferTitle : "仅本地", "cloud", model.workflow.cloudActive)
     }

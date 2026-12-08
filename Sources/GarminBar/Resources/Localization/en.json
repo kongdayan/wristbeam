@@ -75,6 +75,7 @@
   "{0} 个下载文件 · {1}": "Downloads: {0} · {1}",
   "{0} 个文件待同步": "{0} files pending",
   "{0} 份 FIT 已保留，登录{1}后继续同步": "{0} FIT files retained; sign in to {1} to resume",
+  "{0} 份原始文件 · {1}": "{0} original files · {1}",
   "{0} 份原始文件 · {1} 天读数 · {2}": "{0} original files · {1} days of readings · {2}",
   "{0} 份尚未确认上传，将保留。": "{0} files without confirmed uploads will be kept.",
   "{0} 份文件可补传": "{0} files available to upload",
