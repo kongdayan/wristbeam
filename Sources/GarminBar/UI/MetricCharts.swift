@@ -152,47 +152,92 @@ struct MetricDetailView: View {
                 .buttonStyle(PulseButtonStyle())
                 .disabled(model.preview || !model.cloud.isAuthenticated || model.loadingSeriesDays.contains(GarminHealthMetrics.calendarDate(model.detailDay)) || model.dailySummaryLoading)
             }.font(PulseTheme.font(size: 11))
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) { MetricIcon(kind: kind, size: 26); Text(L10n.text(kind.title)) }
-                        .font(PulseTheme.font(size: 24, weight: .semibold)).foregroundStyle(PulseTheme.color(canonical))
-                    Text(L10n.text(showIntradayChart ? "\(canonical.title) · 按实际时间查看全天记录" : multiDayKind != nil ? "每日统计与多日变化趋势" : "手表蓝牙实时采样指标"))
-                        .font(PulseTheme.font(size: 11.5)).foregroundStyle(PulseTheme.secondary)
+            HStack(alignment: .center, spacing: 12) {
+                HStack(spacing: 12) {
+                    MetricIcon(kind: kind, size: 22)
+                        .foregroundStyle(PulseTheme.color(canonical))
+                        .frame(width: 40, height: 40)
+                        .background(PulseTheme.color(canonical).opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L10n.text(kind.title)).font(PulseTheme.font(size: 22, weight: .semibold))
+                        Text(L10n.text(showIntradayChart ? "\(canonical.title) · 按实际时间查看全天记录" : multiDayKind != nil ? "每日统计与多日变化趋势" : "手表蓝牙实时采样指标"))
+                            .font(PulseTheme.font(size: 11.5)).foregroundStyle(PulseTheme.secondary)
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 12)
                 if Calendar.current.isDateInToday(model.detailDay) {
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text(L10n.text(model.display(kind))).font(PulseTheme.font(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
-                        Text(L10n.text("\(kind.unit) · \(kind.group == .daily ? "今日汇总" : "最近读数")")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(L10n.text(model.display(kind)))
+                                .font(PulseTheme.font(size: 30, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                            Text(L10n.text(kind.unit))
+                                .font(PulseTheme.font(size: 11.5, weight: .medium))
+                                .foregroundStyle(PulseTheme.secondary)
+                        }
+                        Text(L10n.text(kind.group == .daily ? "今日汇总" : "最近读数"))
+                            .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
                     }
                 }
             }
             if showIntradayChart {
-                PulseFlowLayout(spacing: 10) {
-                    Button { changeDay(-1) } label: { Image(systemName: "chevron.left").font(PulseTheme.font(size: 14, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).help(L10n.text("前一天")).accessibilityLabel(L10n.text("前一天"))
-                    DatePicker(L10n.text("日期"), selection: $model.detailDay, in: ...Date(), displayedComponents: .date).labelsHidden().datePickerStyle(.field)
-                    Button { changeDay(1) } label: { Image(systemName: "chevron.right").font(PulseTheme.font(size: 14, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).disabled(Calendar.current.isDateInToday(model.detailDay)).help(L10n.text("后一天")).accessibilityLabel(L10n.text("后一天"))
-                    Button(L10n.text("今天")) { model.detailDay = Date() }.buttonStyle(PulseButtonStyle()).foregroundStyle(PulseTheme.mint)
-                    Picker(L10n.text("时间范围"), selection: $window) { ForEach(ChartWindow.allCases, id: \.self) { Text(L10n.text($0.rawValue)).tag($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-                }.controlSize(.regular)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 10) {
+                        PulseDateStepper(date: $model.detailDay, onStep: changeDay)
+                        if !Calendar.current.isDateInToday(model.detailDay) {
+                            Button(L10n.text("今天")) { model.detailDay = Date() }
+                                .buttonStyle(PulseButtonStyle())
+                                .foregroundStyle(PulseTheme.mint)
+                        }
+                        Spacer(minLength: 12)
+                        PulseSegmentBar(
+                            options: ChartWindow.allCases.map { ($0, L10n.text($0.rawValue)) },
+                            selection: $window
+                        )
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            PulseDateStepper(date: $model.detailDay, onStep: changeDay)
+                            if !Calendar.current.isDateInToday(model.detailDay) {
+                                Button(L10n.text("今天")) { model.detailDay = Date() }
+                                    .buttonStyle(PulseButtonStyle())
+                                    .foregroundStyle(PulseTheme.mint)
+                            }
+                        }
+                        PulseSegmentBar(
+                            options: ChartWindow.allCases.map { ($0, L10n.text($0.rawValue)) },
+                            selection: $window
+                        )
+                    }
+                }
             }
             todayBreakdownBar
             if showIntradayChart {
                 PulseCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        chartReading
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .center, spacing: 10) {
+                            chartReading
+                            if canonical == .bodyBattery {
+                                Toggle(L10n.text("叠加同期压力"), isOn: $overlayStress)
+                                    .toggleStyle(.switch).controlSize(.small).fixedSize()
+                            }
+                        }
                         DailyMetricChart(series: series, stress: stress, kind: canonical, domain: domain, selectedTime: $selectedTime, threshold: model.sunlightThreshold)
-                            .frame(height: 235)
-                        if canonical == .bodyBattery {
-                            Toggle(L10n.text("叠加同期压力"), isOn: $overlayStress).toggleStyle(.switch).controlSize(.small)
+                            .frame(height: 240)
+                        if canonical == .stress || (canonical == .bodyBattery && overlayStress) { stressLegend }
+                        HStack(spacing: 8) {
+                            Text(L10n.text(series?.source ?? "等待真实记录"))
+                            if model.loadingSeriesDays.contains(GarminHealthMetrics.calendarDate(model.detailDay)) {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.text("正在读取当天记录…"))
+                            }
+                            Spacer(minLength: 8)
+                            Text(L10n.text("移动指针查看读数"))
                         }
-                        if canonical == .stress || canonical == .bodyBattery && overlayStress { stressLegend }
-                        Text(L10n.text(series?.source ?? "等待真实记录")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
+                        .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
                         if let note = model.seriesNotes[GarminHealthMetrics.calendarDate(model.detailDay)]?[canonical] {
-                            Text(L10n.text(note)).font(PulseTheme.font(size: 10)).foregroundStyle(.orange)
+                            PulseNotice(text: note, symbol: "exclamationmark.triangle", warning: true)
                         }
-                        if model.loadingSeriesDays.contains(GarminHealthMetrics.calendarDate(model.detailDay)) { ProgressView(L10n.text("正在读取当天记录…")).controlSize(.small) }
-                        Text(L10n.text("移动鼠标或点击图表查看读数；可切换 6 小时 / 1 小时，查看选中时刻附近。空白表示缺测、未同步或尚未发生的时间。")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
                     }
                 }
                 summary
@@ -322,18 +367,37 @@ struct MetricDetailView: View {
         }
     }
     private var chartReading: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 8) {
             if let time = selectedTime {
-                Text(L10n.text((selected?.timestamp ?? time).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.locale)))).font(PulseTheme.font(size: 13, weight: .medium)).monospacedDigit()
-                Text(L10n.text(selected?.value.map { "\(formatted($0)) \(canonical.seriesUnit)" } ?? "该时段无可用读数")).font(PulseTheme.font(size: 17, weight: .medium)).foregroundStyle(PulseTheme.color(canonical))
-                Spacer()
-                Text(L10n.text(selected?.origin == .watch ? "Mac 接收" : selected?.label ?? (selected?.charging == true ? "太阳能充电中" : model.cloud.region.title))).font(PulseTheme.font(size: 9)).foregroundStyle(PulseTheme.secondary)
+                Text(L10n.text((selected?.timestamp ?? time).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.locale))))
+                    .font(PulseTheme.font(size: 12, weight: .semibold)).monospacedDigit()
+                    .padding(.horizontal, 7).padding(.vertical, 2.5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                if let value = selected?.value {
+                    Text("\(formatted(value)) \(canonical.seriesUnit)")
+                        .font(PulseTheme.font(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(PulseTheme.color(canonical))
+                } else {
+                    Text(L10n.text("该时段无可用读数"))
+                        .font(PulseTheme.font(size: 12.5, weight: .medium))
+                        .foregroundStyle(PulseTheme.secondary)
+                }
+                Spacer(minLength: 4)
+                if selected?.value != nil {
+                    Text(L10n.text(selected?.origin == .watch ? "Mac 接收" : selected?.label ?? (selected?.charging == true ? "太阳能充电中" : model.cloud.region.title)))
+                        .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
+                }
             } else {
-                Text(L10n.text("\(model.detailDay.formatted(.dateTime.month().day().locale(L10n.locale))) · 0:00–24:00")).font(PulseTheme.font(size: 12, weight: .medium))
-                Spacer()
-                Text(L10n.text("\(series?.values.count ?? 0) 条有效记录")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
+                Text(L10n.text("\(model.detailDay.formatted(.dateTime.month().day().locale(L10n.locale))) · 0:00–24:00"))
+                    .font(PulseTheme.font(size: 13, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(L10n.text("\(series?.values.count ?? 0) 条有效记录"))
+                    .font(PulseTheme.font(size: 10.5)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 2.5)
+                    .background(Color.primary.opacity(0.045), in: Capsule())
             }
-        }.frame(height: 24)
+        }.frame(height: 26)
     }
     private var stressLegend: some View {
         HStack(spacing: 12) {
@@ -463,9 +527,16 @@ private struct MetricChartPlot: View, Equatable {
                 ForEach(segments[index]) { point in
                     if let value = point.value {
                         if kind.seriesStyle == .area {
-                            AreaMark(x: .value("时间", point.timestamp), yStart: .value("零", 0), yEnd: .value("读数", value), series: .value("连续段", index)).foregroundStyle(PulseTheme.color(kind).opacity(0.12))
+                            AreaMark(x: .value("时间", point.timestamp), yStart: .value("零", 0), yEnd: .value("读数", value), series: .value("连续段", index))
+                                .foregroundStyle(LinearGradient(colors: [PulseTheme.color(kind).opacity(0.22), PulseTheme.color(kind).opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        } else {
+                            AreaMark(x: .value("时间", point.timestamp), yStart: .value("底", chartRange(kind, series: series).lowerBound), yEnd: .value("读数", value), series: .value("连续段", index))
+                                .foregroundStyle(LinearGradient(colors: [PulseTheme.color(kind).opacity(0.14), PulseTheme.color(kind).opacity(0.0)], startPoint: .top, endPoint: .bottom))
                         }
-                        LineMark(x: .value("时间", point.timestamp), y: .value("读数", value), series: .value("连续段", index)).foregroundStyle(PulseTheme.color(kind)).lineStyle(StrokeStyle(lineWidth: 1.6)).interpolationMethod(.linear)
+                        LineMark(x: .value("时间", point.timestamp), y: .value("读数", value), series: .value("连续段", index))
+                            .foregroundStyle(PulseTheme.color(kind))
+                            .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                            .interpolationMethod(.linear)
                         if segments[index].count == 1 || kind.rawValue == "spo2" {
                             PointMark(x: .value("时间", point.timestamp), y: .value("读数", value)).foregroundStyle(PulseTheme.color(kind)).symbolSize(12)
                         }
@@ -566,11 +637,10 @@ private struct MultiDayMetricTrendCard: View {
                         }
                         Spacer(minLength: 8)
                         if loading { ProgressView().controlSize(.small) }
-                        Picker(L10n.text("时间范围"), selection: $range) {
-                            Text(L10n.text("7 天")).tag(7)
-                            Text(L10n.text("28 天")).tag(28)
-                        }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 148)
+                        PulseSegmentBar(
+                            options: [(7, L10n.text("7 天")), (28, L10n.text("28 天"))],
+                            selection: $range
+                        )
                     }
                     if points.isEmpty {
                         VStack(spacing: 8) {

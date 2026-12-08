@@ -99,10 +99,19 @@ struct HRVDetailView: View {
 
     private var dateControls: some View {
         HStack(spacing: 8) {
-            DatePicker(L10n.text("夜间记录日期"), selection: Binding(get: { day }, set: { selectedDay = $0; cursor = nil }), in: ...Date(), displayedComponents: .date)
-                .labelsHidden().datePickerStyle(.field)
-            Button(L10n.text("最近可用记录")) { selectedDay = report?.latest?.day; cursor = nil }
-                .buttonStyle(PulseButtonStyle())
+            PulseDateStepper(
+                date: Binding(get: { day }, set: { selectedDay = $0; cursor = nil }),
+                onStep: { amount in
+                    if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) {
+                        selectedDay = min(next, Date()); cursor = nil
+                    }
+                }
+            )
+            if let latestDay = report?.latest?.day, !Calendar.current.isDate(day, inSameDayAs: latestDay) {
+                Button(L10n.text("最近可用记录")) { selectedDay = latestDay; cursor = nil }
+                    .buttonStyle(PulseButtonStyle())
+                    .foregroundStyle(PulseTheme.mint)
+            }
         }
     }
 
@@ -239,11 +248,10 @@ struct HRVDetailView: View {
                         }
                     }
                     Spacer(minLength: 8)
-                    Picker(L10n.text("时间范围"), selection: $range) {
-                        Text(L10n.text("7 天")).tag(7)
-                        Text(L10n.text("28 天")).tag(28)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                    PulseSegmentBar(
+                        options: [(7, L10n.text("7 天")), (28, L10n.text("28 天"))],
+                        selection: $range
+                    )
                 }
                 if days.isEmpty {
                     Text(L10n.text("暂无多日 HRV 记录")).font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)

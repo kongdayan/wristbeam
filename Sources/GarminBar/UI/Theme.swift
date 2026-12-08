@@ -415,3 +415,115 @@ extension PulseEmptyState where Actions == EmptyView {
         self.init(title: title, detail: detail, symbol: symbol, actions: { EmptyView() })
     }
 }
+
+/// Integrated macOS date stepper pill with native graphical calendar popover.
+struct PulseDateStepper: View {
+    @Binding var date: Date
+    let onStep: (Int) -> Void
+    @State private var showCalendar = false
+    @Environment(\.colorScheme) private var colorScheme
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 9, style: .continuous) }
+    private var isToday: Bool { Calendar.current.isDateInToday(date) }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { onStep(-1) } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 28, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PulseRowButtonStyle())
+            .help(L10n.text("前一天"))
+            .accessibilityLabel(L10n.text("前一天"))
+
+            Divider().frame(height: 14).opacity(0.6)
+
+            Button { showCalendar.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(PulseTheme.mint)
+                    Text(date, format: .dateTime.year().month().day().weekday(.abbreviated))
+                        .font(PulseTheme.font(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PulseRowButtonStyle())
+            .popover(isPresented: $showCalendar, arrowEdge: .bottom) {
+                VStack(spacing: 10) {
+                    DatePicker(L10n.text("日期"), selection: $date, in: ...Date(), displayedComponents: .date)
+                        .labelsHidden()
+                        .datePickerStyle(.graphical)
+                    if !isToday {
+                        Button(L10n.text("今天")) { date = Date(); showCalendar = false }
+                            .buttonStyle(PulseButtonStyle())
+                            .foregroundStyle(PulseTheme.mint)
+                    }
+                }
+                .padding(12)
+            }
+            .help(L10n.text("选择日期"))
+
+            Divider().frame(height: 14).opacity(0.6)
+
+            Button { onStep(1) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 28, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PulseRowButtonStyle())
+            .disabled(isToday)
+            .help(L10n.text("后一天"))
+            .accessibilityLabel(L10n.text("后一天"))
+        }
+        .frame(height: 32)
+        .background(PulseTheme.surface, in: shape)
+        .overlay(shape.strokeBorder(PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Crisp, 32pt-tall pill segmented bar matching PulseDateStepper's exact baseline.
+struct PulseSegmentBar<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var outerShape: RoundedRectangle { RoundedRectangle(cornerRadius: 9, style: .continuous) }
+    private var pillShape: RoundedRectangle { RoundedRectangle(cornerRadius: 7, style: .continuous) }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let active = selection == option.0
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        selection = option.0
+                    }
+                } label: {
+                    Text(option.1)
+                        .font(PulseTheme.font(size: 12, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? Color.primary : PulseTheme.secondary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background(active ? PulseTheme.surface : Color.clear, in: pillShape)
+                        .overlay(pillShape.strokeBorder(active ? PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.6) : Color.clear, lineWidth: 0.75).allowsHitTesting(false))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? [.isSelected] : [])
+            }
+        }
+        .padding(3)
+        .frame(height: 32)
+        .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05), in: outerShape)
+        .overlay(outerShape.strokeBorder(PulseTheme.separator.opacity(0.45), lineWidth: 0.75).allowsHitTesting(false))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
