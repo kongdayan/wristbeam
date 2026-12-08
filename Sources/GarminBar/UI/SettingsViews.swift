@@ -277,18 +277,14 @@ struct DevicePage: View {
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
-            Picker(L10n.text("设备"), selection: Binding(get: { model.page == .account ? AppPage.account : .watch }, set: { model.page = $0 })) {
-                Text(L10n.text("连接")).tag(AppPage.watch)
-                Text(L10n.text("设备账号")).tag(AppPage.account)
-            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 260)
+            PulseSegmentBar(
+                options: [
+                    (AppPage.watch, L10n.text("连接")),
+                    (AppPage.account, L10n.text("设备账号"))
+                ],
+                selection: Binding(get: { model.page == .account ? AppPage.account : .watch }, set: { model.page = $0 })
+            )
             if model.page == .account {
-                PulseCard {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label(L10n.text("当前设备平台：Garmin（佳明）"), systemImage: "applewatch").font(PulseTheme.font(size: 14, weight: .semibold))
-                        Text(L10n.text("账号由设备平台决定。当前佳明设备使用佳明中国或国际账号。"))
-                            .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
-                    }
-                }
                 AccountPage(model: model)
             } else { WatchPage(model: model) }
         }
@@ -302,29 +298,28 @@ struct WatchPage: View {
     @State private var showDiagnostics = false
     @State private var showForgetConfirmation = false
     init(model: AppModel) { self.model = model; bluetooth = model.bluetooth }
+    private var hasSummaryCard: Bool {
+        bluetooth.hasSavedWatch || bluetooth.isConnected || bluetooth.isConnecting
+    }
+    private var showsPairingDisclosure: Bool {
+        (bluetooth.hasSavedWatch || bluetooth.canSyncFiles) && !bluetooth.isScanning && !bluetooth.isConnecting
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 19) {
-            if bluetooth.hasSavedWatch || bluetooth.isConnected || bluetooth.isConnecting {
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
+            if hasSummaryCard {
                 connectionSummary
             }
-            if bluetooth.access != .allowed || bluetooth.managerState == 4 {
+            if !hasSummaryCard && (bluetooth.access != .allowed || bluetooth.managerState == 4) {
                 BluetoothPermissionGuide(bluetooth: bluetooth)
             }
-            if (bluetooth.hasSavedWatch || bluetooth.canSyncFiles) && !bluetooth.isScanning && !bluetooth.isConnecting {
-                PulseDisclosure(L10n.text("配对与连接帮助"), isExpanded: $showPairing) {
-                    PairingGuide(model: model).padding(.top, 10)
-                }.font(PulseTheme.font(size: 13)).padding(.horizontal, 5)
-            } else { PairingGuide(model: model) }
+            if !showsPairingDisclosure {
+                PairingGuide(model: model)
+            }
             if !bluetooth.nearby.isEmpty && (!bluetooth.isConnected || bluetooth.isScanning) {
                 nearbyDevices
             }
-            PulseDisclosure(L10n.text("连接设置")) {
-                BackgroundConnectionGuide(bluetooth: bluetooth)
-            }.font(PulseTheme.font(size: 13))
             WatchWeatherCard(weather: model.weather, preview: model.preview)
-            PulseDisclosure(L10n.text("诊断与高级选项"), isExpanded: $showDiagnostics) {
-                diagnostics
-            }.font(PulseTheme.font(size: 13))
+            groupedOptionsCard
         }.confirmationDialog(L10n.text("忘记这只手表？"), isPresented: $showForgetConfirmation, titleVisibility: .visible) {
             Button(L10n.text("忘记软件中的手表"), role: .destructive) { bluetooth.forgetSavedWatch() }
             Button(L10n.text("取消"), role: .cancel) { }
@@ -335,32 +330,124 @@ struct WatchPage: View {
     private var connectionSummary: some View {
         PulseCard {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { StatusDot(active: bluetooth.isConnected); Text(L10n.text(bluetooth.connectionStage(now: model.now).title)).font(PulseTheme.font(size: 13, weight: .medium)); Spacer(); WatchBatteryBadge(model: model) }
-                if bluetooth.isConnected {
-                    Text(L10n.text(bluetooth.connectedName)).font(PulseTheme.font(size: 20, weight: .semibold))
-                }
-                if bluetooth.canSyncFiles {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { receiveButton; syncOptionsButton }
-                        VStack(alignment: .leading, spacing: 10) { receiveButton; syncOptionsButton }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        summaryIdentity
+                        Spacer(minLength: 12)
+                        summaryActions
                     }
-                } else if bluetooth.isConnected && !bluetooth.protocolReady {
-                    Button(L10n.text("重新准备数据通道")) { bluetooth.retryProtocol() }.buttonStyle(PulseButtonStyle())
-                } else if !bluetooth.isConnected && !bluetooth.isConnecting && bluetooth.hasSavedWatch {
-                    Button(L10n.text("重新连接手表")) { bluetooth.reconnectSaved() }
-                        .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
+                    VStack(alignment: .leading, spacing: 12) {
+                        summaryIdentity
+                        summaryActions
+                    }
                 }
-                Text(L10n.text(bluetooth.bluetoothStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                HStack(spacing: 10) {
-                    if bluetooth.isConnected || bluetooth.isConnecting { Button(L10n.text(bluetooth.isConnecting ? "取消连接" : "断开")) { bluetooth.disconnect() }.buttonStyle(PulseButtonStyle()) }
-                    Menu {
-                        Button(L10n.text("忘记软件中的手表"), role: .destructive) { showForgetConfirmation = true }
-                            .disabled(model.preview || !bluetooth.hasSavedWatch)
-                    } label: { Image(systemName: "ellipsis") }
-                        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(L10n.text("设备选项"))
-                    Spacer()
-                    Button(L10n.text("蓝牙设置")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+                if bluetooth.access != .allowed || bluetooth.managerState == 4 {
+                    Divider().overlay(PulseTheme.separator)
+                    inlineBluetoothNotice
                 }
+            }
+        }
+    }
+    private var summaryIdentity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                StatusDot(active: bluetooth.isConnected)
+                Text(L10n.text(bluetooth.isConnected ? bluetooth.connectedName : bluetooth.connectionStage(now: model.now).title))
+                    .font(PulseTheme.font(size: 16, weight: .semibold))
+                WatchBatteryBadge(model: model)
+            }
+            if !bluetooth.bluetoothStatus.isEmpty && bluetooth.bluetoothStatus != "前往设备页面，按引导授权并连接" {
+                Text(L10n.text(bluetooth.bluetoothStatus))
+                    .font(PulseTheme.font(size: 12))
+                    .foregroundStyle(PulseTheme.secondary)
+            }
+        }
+    }
+    private var summaryActions: some View {
+        HStack(spacing: 8) {
+            if bluetooth.canSyncFiles {
+                receiveButton
+            } else if bluetooth.isConnected && !bluetooth.protocolReady {
+                Button(L10n.text("重新准备数据通道")) { bluetooth.retryProtocol() }
+                    .buttonStyle(PulseButtonStyle())
+            } else if !bluetooth.isConnected && !bluetooth.isConnecting && bluetooth.hasSavedWatch {
+                Button(L10n.text("重新连接手表")) { bluetooth.reconnectSaved() }
+                    .buttonStyle(PulseButtonStyle(prominent: true))
+                    .tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent)
+                    .disabled(model.preview)
+            }
+            if bluetooth.isConnecting {
+                Button(L10n.text("取消连接")) { bluetooth.disconnect() }
+                    .buttonStyle(PulseButtonStyle())
+            }
+            Menu {
+                if bluetooth.canSyncFiles {
+                    Button(L10n.text("选择同步方式")) { model.openSettings(.sync) }
+                }
+                if bluetooth.isConnected {
+                    Button(L10n.text("断开")) { bluetooth.disconnect() }
+                }
+                Button(L10n.text("蓝牙设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                }
+                if bluetooth.hasSavedWatch {
+                    Divider()
+                    Button(L10n.text("忘记软件中的手表"), role: .destructive) { showForgetConfirmation = true }
+                        .disabled(model.preview)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(PulseTheme.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(L10n.text("设备选项"))
+        }
+    }
+    private var inlineBluetoothNotice: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: bluetooth.managerState == 4 ? "exclamationmark.triangle.fill" : "lock.shield")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(bluetooth.managerState == 4 ? .orange : PulseTheme.mint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.text(bluetooth.managerState == 4 ? "Mac 蓝牙当前关闭。请在系统蓝牙设置中开启，再返回此页连接。" : bluetooth.access == .denied ? "蓝牙访问已关闭" : "连接前，先允许蓝牙"))
+                    .font(PulseTheme.font(size: 12, weight: .medium))
+                if bluetooth.managerState != 4 {
+                    Text(L10n.text(bluetooth.access == .denied
+                        ? "请打开“系统设置 → 隐私与安全性 → 蓝牙”，允许 WristBeam 访问，再返回此页重试。你仍可登录设备账号查看云端记录。"
+                        : "蓝牙用于查找你选择的手表、接收实时指标和原始文件。点击下方连接按钮后，macOS 才会请求权限；请选择“允许”。"))
+                        .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if bluetooth.access == .denied {
+                Button(L10n.text("打开蓝牙隐私设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+                }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+            } else if bluetooth.managerState == 4 {
+                Button(L10n.text("打开系统蓝牙设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+            }
+        }
+    }
+    private var groupedOptionsCard: some View {
+        PulseCard(padding: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                if showsPairingDisclosure {
+                    PulseDisclosure(L10n.text("配对与连接帮助"), isExpanded: $showPairing, embedded: true) {
+                        PairingGuide(model: model).padding(.top, 8)
+                    }.font(PulseTheme.font(size: 13))
+                    Divider().overlay(PulseTheme.separator).padding(.horizontal, 12)
+                }
+                PulseDisclosure(L10n.text("连接设置"), embedded: true) {
+                    BackgroundConnectionGuide(bluetooth: bluetooth)
+                }.font(PulseTheme.font(size: 13))
+                Divider().overlay(PulseTheme.separator).padding(.horizontal, 12)
+                PulseDisclosure(L10n.text("诊断与高级选项"), isExpanded: $showDiagnostics, embedded: true) {
+                    diagnostics
+                }.font(PulseTheme.font(size: 13))
             }
         }
     }
@@ -403,9 +490,6 @@ struct WatchPage: View {
         Button(L10n.text("接收手表数据")) { model.syncNow() }
             .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
     }
-    private var syncOptionsButton: some View {
-        Button(L10n.text("选择同步方式")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
-    }
 }
 
 struct AccountPage: View {
@@ -414,81 +498,89 @@ struct AccountPage: View {
     @State private var refreshingAccount = false
     init(model: AppModel) { self.model = model; cloud = model.cloud }
     var body: some View {
-        VStack(spacing: 19) {
+        VStack(spacing: PulseLayout.sectionGap) {
             PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Toggle(L10n.text("同步到佳明云"), isOn: $model.cloudSyncEnabled).toggleStyle(.switch)
-                    Text(L10n.text(model.cloudSyncEnabled ? "登录后可读取云端记录。暂存文件由你选择上传。" : "仅本地：无需云账号，直接接收手表数据。"))
-                        .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary)
-                    if !model.cloudSyncEnabled {
-                        Button(L10n.text("查看本地暂存与导出")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L10n.text("同步到佳明云")).font(PulseTheme.font(size: 15, weight: .semibold))
+                            Text(L10n.text(model.cloudSyncEnabled ? "登录后可读取云端记录。暂存文件由你选择上传。" : "仅本地：无需云账号，直接接收手表数据。"))
+                                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("", isOn: $model.cloudSyncEnabled).labelsHidden().toggleStyle(.switch)
+                    }
+                    if model.cloudSyncEnabled {
+                        Divider().overlay(PulseTheme.separator)
+                        HStack(alignment: .center, spacing: 12) {
+                            Text(L10n.text("账户区域")).font(PulseTheme.font(size: 13, weight: .medium))
+                            Spacer(minLength: 8)
+                            PulseSegmentBar(
+                                options: GarminRegion.allCases.map { ($0, L10n.text($0.title)) },
+                                selection: Binding(get: { cloud.region }, set: { model.showLogin = false; cloud.switchRegion($0) })
+                            ).disabled(model.uploads.isSyncing)
+                        }
+                    } else {
+                        Button(L10n.text("查看本地暂存与导出")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle(compact: true))
                     }
                 }
             }
             if model.cloudSyncEnabled {
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker(L10n.text("账户区域"), selection: Binding(get: { cloud.region }, set: { model.showLogin = false; cloud.switchRegion($0) })) {
-                        ForEach(GarminRegion.allCases) { Text(L10n.text($0.title)).tag($0) }
-                    }.pickerStyle(.segmented).frame(maxWidth: 280).disabled(model.uploads.isSyncing)
-                    Text(L10n.text("先选择手表绑定的账户区域：中国账户使用佳明中国，其他账户使用国际区。请选择同一个佳明账号，避免文件归属不匹配。"))
-                        .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                }
-            }
-            PulseCard {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Image(systemName: "cloud.fill").font(PulseTheme.font(size: 30)).foregroundStyle(PulseTheme.mint)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(L10n.text(cloud.isAuthenticated ? cloud.accountName : "Garmin Connect · \(cloud.region.title)")).font(PulseTheme.font(size: 16, weight: .semibold))
-                            Text(L10n.text("connect.\(cloud.region.domain)")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                        }
-                        Spacer(); StatusDot(active: cloud.isAuthenticated)
-                    }
-                    Text(L10n.text(cloud.status)).font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).textSelection(.enabled)
-                    if cloud.isAuthenticated {
-                        PulseFlowLayout {
-                            Button(L10n.text(refreshingAccount ? "正在刷新账户…" : "刷新账户")) {
-                                guard !refreshingAccount else { return }
-                                refreshingAccount = true
-                                Task { defer { refreshingAccount = false }; await cloud.refreshAccount() }
-                            }.buttonStyle(PulseButtonStyle()).disabled(refreshingAccount || model.preview || !model.cloudSyncEnabled)
-                            if refreshingAccount { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新账户…")) }
-                            Button(L10n.text("退出账户")) { cloud.logout() }.buttonStyle(PulseButtonStyle(compact: true)).foregroundStyle(PulseTheme.secondary)
-                        }
-                    } else {
-                        Text(L10n.text("点击登录后，在佳明官方页面输入账号、密码和验证码。软件仅保存可续期的授权令牌，不保存密码；上传方式由你在同步记录中选择。"))
-                            .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                        Button { cloud.prepareLogin(); model.showLogin = true } label: { Label(L10n.text("登录并连接\(cloud.region.title)"), systemImage: "person.crop.circle.badge.checkmark") }
-                            .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
-                    }
-                }
-            }
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L10n.text("登录完成之后")).font(PulseTheme.font(size: 13, weight: .semibold))
-                    Text(L10n.text("先确认下方关联设备与你的手表一致，再到同步记录选择手动或自动上传。退出账户会停止该账户的云访问，本地原始文件继续保留。"))
-                        .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                    Button(L10n.text("前往同步设置")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
-                    Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.mint)
-                }
-            }
-            if cloud.isAuthenticated {
                 PulseCard {
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(L10n.text("同步设备")).font(PulseTheme.font(size: 13, weight: .semibold))
-                        if !cloud.devices.isEmpty {
-                            PulseMenuPicker("账户关联手表", selection: $cloud.deviceId, choices: cloud.devices.map { .init(L10n.text($0.name), $0.id) })
-                                .onChange(of: cloud.deviceId) { value in model.watchUnitID = value }
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "cloud.fill").font(PulseTheme.font(size: 26)).foregroundStyle(PulseTheme.mint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L10n.text(cloud.isAuthenticated ? cloud.accountName : "Garmin Connect · \(cloud.region.title)")).font(PulseTheme.font(size: 15, weight: .semibold))
+                                Text(L10n.text("connect.\(cloud.region.domain)")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            }
+                            Spacer()
+                            StatusDot(active: cloud.isAuthenticated)
                         }
-                        PulseDisclosure(L10n.text("手动指定设备"), embedded: true) {
-                            TextField(L10n.text("设备编号（连接手表后自动识别）"), text: $model.watchUnitID).textFieldStyle(.roundedBorder)
+                        Text(L10n.text(cloud.status)).font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).textSelection(.enabled)
+                        if cloud.isAuthenticated {
+                            HStack(spacing: 8) {
+                                Button(L10n.text(refreshingAccount ? "正在刷新账户…" : "刷新账户")) {
+                                    guard !refreshingAccount else { return }
+                                    refreshingAccount = true
+                                    Task { defer { refreshingAccount = false }; await cloud.refreshAccount() }
+                                }.buttonStyle(PulseButtonStyle()).disabled(refreshingAccount || model.preview || !model.cloudSyncEnabled)
+                                if refreshingAccount { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新账户…")) }
+                                Button(L10n.text("退出账户")) { cloud.logout() }.buttonStyle(PulseButtonStyle(compact: true)).foregroundStyle(PulseTheme.secondary)
+                                Spacer()
+                                Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).buttonStyle(.plain).font(PulseTheme.font(size: 11, weight: .medium)).foregroundStyle(PulseTheme.mint)
+                            }
+                        } else {
+                            Text(L10n.text("点击登录后，在佳明官方页面输入账号、密码和验证码。软件仅保存可续期的授权令牌，不保存密码；上传方式由你在同步记录中选择。"))
+                                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).lineSpacing(3)
+                            HStack(spacing: 12) {
+                                Button { cloud.prepareLogin(); model.showLogin = true } label: { Label(L10n.text("登录并连接\(cloud.region.title)"), systemImage: "person.crop.circle.badge.checkmark") }
+                                    .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
+                                Spacer()
+                                Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).buttonStyle(.plain).font(PulseTheme.font(size: 11, weight: .medium)).foregroundStyle(PulseTheme.mint)
+                            }
                         }
-                        Text(L10n.text("\(cloud.devices.count) 台设备已关联当前账户。"))
-                            .font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
                     }
                 }
-            }
+                if cloud.isAuthenticated {
+                    PulseCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(L10n.text("同步设备")).font(PulseTheme.font(size: 14, weight: .semibold))
+                                Spacer()
+                                Text(L10n.text("\(cloud.devices.count) 台设备已关联当前账户。"))
+                                    .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            }
+                            if !cloud.devices.isEmpty {
+                                PulseMenuPicker("账户关联手表", selection: $cloud.deviceId, choices: cloud.devices.map { .init(L10n.text($0.name), $0.id) })
+                                    .onChange(of: cloud.deviceId) { value in model.watchUnitID = value }
+                            }
+                            PulseDisclosure(L10n.text("手动指定设备"), embedded: true) {
+                                TextField(L10n.text("设备编号（连接手表后自动识别）"), text: $model.watchUnitID).textFieldStyle(.roundedBorder)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -56,14 +56,16 @@ struct PreferencesPage: View {
                 }
             }
             PreferenceBlock(title:"浮窗") {
-                PreferenceLine(title:"显示浮动窗口") { Toggle("",isOn:$model.floatingEnabled).labelsHidden().toggleStyle(.switch) }
-                PreferenceLine(title:"显示方式",note:"紧凑查看当前值，详细展开历史曲线。") {
-                    Picker("",selection:$model.floatingDetailed) { Text(L10n.text("紧凑")).tag(false); Text(L10n.text("详细")).tag(true) }.pickerStyle(.segmented).labelsHidden()
+                PreferenceLine(title:"显示浮动窗口", showDivider: model.floatingEnabled) { Toggle("",isOn:$model.floatingEnabled).labelsHidden().toggleStyle(.switch) }
+                if model.floatingEnabled {
+                    PreferenceLine(title:"显示方式",note:"紧凑查看当前值，详细展开历史曲线。") {
+                        PulseSegmentBar(options: [(false, L10n.text("紧凑")), (true, L10n.text("详细"))], selection: $model.floatingDetailed)
+                    }
+                    PreferenceLine(title:"浮窗尺寸") {
+                        PulseMenuPicker("浮窗尺寸", selection: $model.floatingSize, choices: PulsePanelSize.allCases.map { .init(L10n.text($0.title), $0) })
+                    }
+                    PreferenceLine(title:"指标选择",note:"点击图标切换指标，横向滚动查看更多。", showDivider: false) { Button(L10n.text("选择指标")) { model.openSettings(.metricSelection) } }
                 }
-                PreferenceLine(title:"浮窗尺寸") {
-                    PulseMenuPicker("浮窗尺寸", selection: $model.floatingSize, choices: PulsePanelSize.allCases.map { .init(L10n.text($0.title), $0) })
-                }
-                PreferenceLine(title:"指标选择",note:"点击图标切换指标，横向滚动查看更多。", showDivider: false) { Button(L10n.text("选择指标")) { model.openSettings(.metricSelection) } }
             }
             PreferenceBlock(title:"健康看板") {
                 PreferenceLine(title:"按类别分组") { Toggle("",isOn:$model.dashboardGrouped).labelsHidden().toggleStyle(.switch) }
@@ -77,9 +79,17 @@ struct PreferencesPage: View {
     private var refresh: some View {
         PreferenceBlock(title:"指标刷新") {
             PreferenceLine(title:"自动刷新云端指标与全天曲线",note:"按设定间隔刷新，文件同步完成后立即更新。") { Toggle("",isOn:$model.autoRefreshMetrics).labelsHidden().toggleStyle(.switch) }
-            PreferenceLine(title:"指标刷新间隔") { PulseMenuPicker("指标刷新间隔", selection: $model.metricRefreshInterval, choices: [.init(L10n.text("1 分钟"), 1), .init(L10n.text("5 分钟"), 5), .init(L10n.text("15 分钟"), 15)]).disabled(!model.autoRefreshMetrics) }
+            if model.autoRefreshMetrics {
+                PreferenceLine(title:"指标刷新间隔") { PulseMenuPicker("指标刷新间隔", selection: $model.metricRefreshInterval, choices: [.init(L10n.text("1 分钟"), 1), .init(L10n.text("5 分钟"), 5), .init(L10n.text("15 分钟"), 15)]) }
+            }
             PreferenceLine(title:"刷新同步指标", showDivider: false) { Button(L10n.text("立即刷新指标与曲线")) { model.refreshMetricsNow() }.disabled(model.preview || !model.cloud.isAuthenticated || model.isRefreshingHealth) }
         }
+    }
+    private var aboutVersionLabel: String {
+        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !build.isEmpty {
+            return "v\(model.updater.displayVersion) (\(build))"
+        }
+        return "v\(model.updater.displayVersion)"
     }
     private var about: some View {
         VStack(spacing: PulseLayout.sectionGap) {
@@ -87,11 +97,11 @@ struct PreferencesPage: View {
                 Image(systemName:"waveform.path.ecg").font(.system(size:48)).foregroundStyle(PulseTheme.mint)
                 Text(L10n.text("腕映")).font(PulseTheme.font(size:24,weight:.semibold))
                 Text(L10n.text("腕上健康，桌面可见。")).foregroundStyle(PulseTheme.secondary)
-                Text("v\(model.updater.displayVersion) · \(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "—")").font(PulseTheme.font(size:12,design:.monospaced))
+                Text(aboutVersionLabel).font(PulseTheme.font(size:12,design:.monospaced)).foregroundStyle(PulseTheme.secondary)
             }.frame(maxWidth:.infinity).padding(.vertical,18)
             PreferenceBlock(title:"开源项目") {
                 PreferenceLine(title:"源代码") { Link("GitHub ↗",destination:URL(string:"https://github.com/kongdayan/wristbeam")!) }
-                PreferenceLine(title:"提交反馈 ↗") { Link(L10n.text("提交反馈 ↗"),destination:URL(string:"https://github.com/kongdayan/wristbeam/issues")!) }
+                PreferenceLine(title:"反馈") { Link("GitHub Issues ↗",destination:URL(string:"https://github.com/kongdayan/wristbeam/issues")!) }
                 PreferenceLine(title:"开源许可") { Link("MIT License ↗",destination:URL(string:"https://github.com/kongdayan/wristbeam/blob/main/LICENSE")!) }
                 PreferenceLine(title:"软件更新", showDivider: false) { Button(L10n.text("检查更新")) { model.openSettings(.updates) } }
             }

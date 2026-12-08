@@ -24,12 +24,14 @@ struct ConnectIQPage: View {
 
     init(model: AppModel) { self.model = model; library = model.connectIQ }
 
+    private var scopeBar: some View {
+        let items: [(Int, String)] = [(0, L10n.text("已安装")), (1, L10n.text("发现表盘"))]
+        return PulseSegmentBar(options: items, selection: $model.connectIQScope)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
-            Picker(L10n.text("Connect IQ"), selection: $model.connectIQScope) {
-                Text(L10n.text("已安装")).tag(0)
-                Text(L10n.text("发现表盘")).tag(1)
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
+            scopeBar
             if model.connectIQScope == 0 { watchFaces } else { discovery }
         }
         .buttonStyle(PulseButtonStyle())
@@ -310,9 +312,11 @@ struct ConnectIQPage: View {
             }
         }
     }
-    private var inventoryRefresh: some View {
-        Button { refreshInventory() } label: { Label(L10n.text("刷新"), systemImage: "arrow.clockwise") }
-            .buttonStyle(PulseButtonStyle()).disabled(!canReadWatchFaces).help(L10n.text("读取手表表盘"))
+    @ViewBuilder private var inventoryRefresh: some View {
+        if model.bluetooth.isConnected {
+            Button { refreshInventory() } label: { Label(L10n.text("刷新"), systemImage: "arrow.clockwise") }
+                .buttonStyle(PulseButtonStyle()).disabled(!canReadWatchFaces).help(L10n.text("读取手表表盘"))
+        }
     }
     private var installedFaces: some View {
         VStack(spacing: 0) {

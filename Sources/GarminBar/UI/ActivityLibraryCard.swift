@@ -30,7 +30,7 @@ struct ActivitiesPage: View {
     private var headerActions: some View {
         PulseFlowLayout(spacing: 8) {
             if library.busy { ProgressView().controlSize(.small) }
-            Button { library.requestPage(older: false) } label: { Label(L10n.text("刷新运动摘要"), systemImage: "arrow.clockwise") }
+            Button { library.requestPage(older: false) } label: { Label(L10n.text("刷新"), systemImage: "arrow.clockwise") }
                 .disabled(!library.online || library.busy)
             Button { showDownloads = true } label: { Label(L10n.text("下载管理"), systemImage: "arrow.down.circle") }
         }.buttonStyle(PulseButtonStyle())
@@ -124,17 +124,19 @@ struct ActivityLibraryCard: View {
                             Divider().opacity(0.6)
                         }
                     }.animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: page)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
-                            Spacer(minLength: 8)
-                            paginationControls
-                        }
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
-                            paginationControls
-                        }
-                    }.padding(.top, 4)
+                    if totalPages > 1 {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) {
+                                Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                                Spacer(minLength: 8)
+                                paginationControls
+                            }
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                                paginationControls
+                            }
+                        }.padding(.top, 4)
+                    }
                 } else { emptyState }
                 if !library.index.activities.isEmpty && !library.index.reachedEnd {
                     HStack {
@@ -142,11 +144,34 @@ struct ActivityLibraryCard: View {
                         Spacer()
                     }
                 }
-                PulseDisclosure(L10n.text("自动刷新摘要"), embedded: true) {
-                    PulseMenuPicker("自动刷新摘要", selection: $library.refreshMinutes,
-                        choices: [.init(L10n.text("关闭"), 0)] + [15, 30, 60, 180, 360, 1440].map { .init(L10n.format("每 {0} 分钟", String($0)), $0) })
-                        .frame(maxWidth: 310).padding(.top, 4)
-                }.font(PulseTheme.font(size: 12))
+                HStack(spacing: 10) {
+                    if state == .content && totalPages <= 1 {
+                        Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                    }
+                    Spacer()
+                    Menu {
+                        ForEach([0, 15, 30, 60, 180, 360, 1440], id: \.self) { minutes in
+                            Button {
+                                library.refreshMinutes = minutes
+                            } label: {
+                                HStack {
+                                    Text(minutes == 0 ? L10n.text("关闭") : L10n.format("每 {0} 分钟", String(minutes)))
+                                    if library.refreshMinutes == minutes { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(L10n.text("自动刷新摘要"))
+                            Text("·")
+                            Text(library.refreshMinutes == 0 ? L10n.text("关闭") : L10n.format("每 {0} 分钟", String(library.refreshMinutes)))
+                        }
+                        .font(PulseTheme.font(size: 11))
+                        .foregroundStyle(PulseTheme.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }.padding(.top, 2)
             }.buttonStyle(PulseButtonStyle())
         }.task(id: library.online) {
             if library.online, library.index.refreshedAt == nil { library.requestPage(older: false) }
