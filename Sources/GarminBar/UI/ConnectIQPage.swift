@@ -29,7 +29,7 @@ struct ConnectIQPage: View {
             Picker(L10n.text("Connect IQ"), selection: $model.connectIQScope) {
                 Text(L10n.text("已安装")).tag(0)
                 Text(L10n.text("发现表盘")).tag(1)
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
             if model.connectIQScope == 0 { watchFaces } else { discovery }
         }
         .buttonStyle(PulseButtonStyle())
@@ -237,8 +237,11 @@ struct ConnectIQPage: View {
                 VStack(alignment: .leading, spacing: 12) { inventoryHeading; inventoryRefresh }
             }
             if !model.bluetooth.isConnected {
-                PulseEmptyState(title: "连接手表", detail: "连接后自动读取已安装表盘", symbol: "applewatch") {
-                    Button(L10n.text("连接手表")) { model.openSettings(.watch) }
+                PulseCard {
+                    PulseEmptyState(title: "连接手表", detail: "连接后自动读取已安装表盘", symbol: "applewatch") {
+                        Button(L10n.text("连接手表")) { model.openSettings(.watch) }
+                            .buttonStyle(PulseButtonStyle(prominent: true))
+                    }
                 }
             } else if connectedUnitID == nil {
                 PulseNotice(text: "所选设备与连接的手表不同", warning: true)
@@ -309,7 +312,7 @@ struct ConnectIQPage: View {
     }
     private var inventoryRefresh: some View {
         Button { refreshInventory() } label: { Label(L10n.text("刷新"), systemImage: "arrow.clockwise") }
-            .buttonStyle(.bordered).disabled(!canReadWatchFaces).help(L10n.text("读取手表表盘"))
+            .buttonStyle(PulseButtonStyle()).disabled(!canReadWatchFaces).help(L10n.text("读取手表表盘"))
     }
     private var installedFaces: some View {
         VStack(spacing: 0) {
@@ -347,7 +350,7 @@ struct ConnectIQPage: View {
                 .disabled(!canReadWatchFaces || !library.online || UInt32(model.cloud.deviceId) != face.unitID)
             Button(L10n.text("详情")) { openDetail(face.id) }
                 .disabled(!library.online || library.busy || model.preview)
-        }.buttonStyle(.bordered)
+        }.buttonStyle(PulseButtonStyle())
     }
     private var automaticReadScope: String {
         "\(model.connectIQScope):\(model.bluetooth.isConnected):\(model.watchUnitID):\(model.cloud.deviceId):\(model.cloud.loginRevision)"

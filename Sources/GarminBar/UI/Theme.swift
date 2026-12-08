@@ -31,28 +31,52 @@ enum PulseTheme {
 /// Main-window rhythm: page edges, section breaks, and related content groups.
 enum PulseLayout {
     static let pageInset: CGFloat = 24
-    static let sectionGap: CGFloat = 24
+    static let sectionGap: CGFloat = 20
     static let groupGap: CGFloat = 12
     static let itemGap: CGFloat = 8
-    static let dashboardMaximumWidth: CGFloat = 1280
-    static let metricMaximumWidth: CGFloat = 360
+    static let dashboardMaximumWidth: CGFloat = 1160
+    static let contentMaximumWidth: CGFloat = 820
+    static let metricMaximumWidth: CGFloat = 340
 }
 
 struct PulseCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
+    var padding: CGFloat = 16
     var content: Content
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(padding: CGFloat = 16, @ViewBuilder content: () -> Content) {
+        self.padding = padding
+        self.content = content()
+    }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
     var body: some View {
-        content.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PulseTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(contrast == .increased ? Color.primary : PulseTheme.separator, lineWidth: 1).allowsHitTesting(false))
+        content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
+            .background(PulseTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(contrast == .increased ? Color.primary : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 struct StatusDot: View {
     var active: Bool
-    var body: some View { Circle().fill(active ? PulseTheme.mint : Color.primary.opacity(0.25)).frame(width: 6, height: 6) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+    var body: some View {
+        ZStack {
+            if active && !reduceMotion {
+                Circle()
+                    .fill(PulseTheme.mint.opacity(pulsing ? 0.0 : 0.32))
+                    .frame(width: 6, height: 6)
+                    .scaleEffect(pulsing ? 2.2 : 1.0)
+                    .animation(.easeOut(duration: 1.8).repeatForever(autoreverses: false), value: pulsing)
+                    .onAppear { pulsing = true }
+                    .onDisappear { pulsing = false }
+            }
+            Circle()
+                .fill(active ? PulseTheme.mint : Color.primary.opacity(0.25))
+                .frame(width: 6, height: 6)
+        }
+        .frame(width: 12, height: 12)
+    }
 }
 
 /// Shared nonmodal feedback: symbols and text carry meaning without relying on color.
@@ -105,56 +129,96 @@ struct MetricCard: View {
     var compact = false
     var emphasized = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    private var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous) }
+    private var cardPadding: CGFloat { compact ? 12 : max(14, model.cardSize.padding - 4) }
+    private var formattedTime: String? {
+        guard let sample = model.metrics[kind] else { return nil }
+        return sample.timestamp.formatted((kind.isOvernightHRV || sample.timestampIsMeasurement == false) ? .dateTime.month().day().locale(L10n.locale) : .dateTime.hour().minute().locale(L10n.locale))
+    }
+    private var originLabel: String? {
+        guard let sample = model.metrics[kind] else { return nil }
+        return L10n.text(sample.origin == .watch ? "手表读数" : sample.origin == .cloud ? "云端记录" : "估算读数")
+    }
     var body: some View {
         Button { model.openMetric(kind) } label: {
-        VStack(alignment: .leading, spacing: compact ? 9 : 10) {
-            HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+            HStack(alignment: .center, spacing: 6) {
                 MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind))
-                Text(L10n.text(kind.title)).font(PulseTheme.font(size: compact ? 11 : 13, weight: .medium)).foregroundStyle(PulseTheme.secondary)
-                    .lineLimit(2, reservesSpace: !compact)
-                Spacer(minLength: 0)
-                if !compact, let sample = model.metrics[kind] {
-                    Text(sample.timestamp, format: (kind.isOvernightHRV || sample.timestampIsMeasurement == false) ? .dateTime.month().day() : .dateTime.hour().minute())
-                        .font(PulseTheme.font(size: 9)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
-                        .fixedSize().help(L10n.text("更新时间") + " · " + sample.timestamp.formatted())
+                Text(L10n.text(kind.title)).font(PulseTheme.font(size: compact ? 11 : 12.5, weight: .medium)).foregroundStyle(PulseTheme.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                if !compact, let time = formattedTime {
+                    Text(time)
+                        .font(PulseTheme.font(size: 10)).monospacedDigit().foregroundStyle(PulseTheme.secondary.opacity(0.85))
+                        .fixedSize()
+                        .help(model.metrics[kind].map { L10n.text("更新时间") + " · " + $0.timestamp.formatted() } ?? "")
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(L10n.text(model.display(kind))).font(PulseTheme.font(size: compact ? 24 : model.cardSize.readingSize, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                if !compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary) }
+                Text(L10n.text(model.display(kind)))
+                    .font(PulseTheme.font(size: compact ? 22 : model.cardSize.readingSize, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if !compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1) }
             }
-            if compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 8)).foregroundStyle(PulseTheme.secondary) }
+            if compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 9)).foregroundStyle(PulseTheme.secondary) }
             if kind.isOvernightHRV {
                 if kind == .hrvStatus {
-                    Text(L10n.text("夜间状态 · 点击查看基线")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary).frame(height: compact ? 28 : model.cardSize.chartHeight, alignment: .bottom)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Spacer(minLength: 0)
+                        Text(L10n.text("夜间状态 · 点击查看基线"))
+                            .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
+                    }.frame(height: compact ? 28 : model.cardSize.chartHeight, alignment: .bottomLeading)
                 } else {
                     HRVTrendMiniChart(series: model.series(for: kind)).frame(height: compact ? 28 : model.cardSize.chartHeight)
                 }
             } else if let timeline = kind.timelineKind {
                 MetricMiniChart(series: model.series(for: kind), kind: timeline, axes: !compact).equatable().frame(height: compact ? 28 : model.cardSize.chartHeight)
             } else if !compact {
-                Text(L10n.text("当日汇总 · 点击查看")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary).frame(height: model.cardSize.chartHeight, alignment: .bottom)
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text(L10n.text("当日汇总 · 点击查看"))
+                        .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
+                }.frame(height: model.cardSize.chartHeight, alignment: .bottomLeading)
             }
-            if !compact, let sample = model.metrics[kind] {
-                Text(L10n.text(sample.origin == .watch ? "手表读数" : sample.origin == .cloud ? "云端记录" : "估算读数"))
-                    .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-            }
-            if !compact, model.isStale(kind) || model.metricNotes[kind] != nil {
-                Label(L10n.text(model.metricNotes[kind] ?? "读数已过期"), systemImage: "clock.badge.exclamationmark")
-                    .font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary).lineLimit(2)
+            if !compact {
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    if let origin = originLabel {
+                        Text(origin)
+                            .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if model.isStale(kind) || model.metricNotes[kind] != nil {
+                        Label(L10n.text(model.metricNotes[kind] ?? "已过期"), systemImage: "clock.badge.exclamationmark")
+                            .font(PulseTheme.font(size: 10, weight: .medium))
+                            .foregroundStyle(PulseTheme.warning)
+                            .lineLimit(1)
+                    }
+                }
             }
         }
-        .padding(compact ? 14 : model.cardSize.padding)
+        .padding(cardPadding)
         .frame(maxWidth: .infinity, maxHeight: compact ? nil : .infinity, alignment: .topLeading)
         .background {
-            RoundedRectangle(cornerRadius: compact ? 12 : 18)
+            cardShape
                 .fill(PulseTheme.surface)
                 .overlay {
-                    RoundedRectangle(cornerRadius: compact ? 12 : 18)
-                        .strokeBorder(contrast == .increased ? Color.primary : hovered ? PulseTheme.mint.opacity(0.65) : emphasized ? PulseTheme.color(kind).opacity(0.4) : PulseTheme.separator, lineWidth: 1).allowsHitTesting(false)
+                    if emphasized {
+                        cardShape.fill(PulseTheme.color(kind).opacity(colorScheme == .dark ? 0.055 : 0.03)).allowsHitTesting(false)
+                    }
+                }
+                .overlay {
+                    cardShape
+                        .strokeBorder(contrast == .increased ? Color.primary : hovered ? PulseTheme.mint.opacity(0.7) : emphasized ? PulseTheme.color(kind).opacity(0.32) : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false)
                 }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
         }.buttonStyle(PulseRowButtonStyle()).onHover { hovered = $0 }
             .help(L10n.text("点击查看\(kind.title)的详细记录"))
             .accessibilityElement(children: .ignore)
@@ -243,7 +307,7 @@ struct PulseButtonStyle: ButtonStyle {
         private var minimumHeight: CGFloat { compact ? 28 : controlSize == .large ? 40 : 32 }
         private var actionColor: Color { configuration.role == .destructive ? PulseTheme.destructive : .primary }
         private var shape: RoundedRectangle {
-            RoundedRectangle(cornerRadius: card ? 18 : 7, style: .continuous)
+            RoundedRectangle(cornerRadius: card ? 12 : 7, style: .continuous)
         }
         var body: some View {
             configuration.label
@@ -251,14 +315,15 @@ struct PulseButtonStyle: ButtonStyle {
                 .foregroundStyle(prominent ? PulseTheme.onAccent : actionColor)
                 .padding(.horizontal, compact ? 9 : 12).padding(.vertical, card ? 14 : controlSize == .large && !compact ? 9 : 5)
                 .frame(minWidth: compact ? 28 : 32, minHeight: minimumHeight)
-                .background(prominent ? PulseTheme.mint : Color.primary.opacity(hovered && enabled ? 0.075 : 0.035), in: shape)
-                .overlay(shape.strokeBorder(prominent ? Color.clear : Color.primary.opacity(hovered && enabled ? 0.12 : 0.045), lineWidth: 1).allowsHitTesting(false))
+                .background(prominent ? PulseTheme.mint.opacity(hovered && enabled ? 0.92 : 1) : Color.primary.opacity(hovered && enabled ? 0.08 : 0.04), in: shape)
+                .overlay(shape.strokeBorder(prominent ? Color.clear : Color.primary.opacity(hovered && enabled ? 0.14 : 0.055), lineWidth: 1).allowsHitTesting(false))
                 .overlay(shape.strokeBorder(focused ? PulseTheme.mint : .clear, lineWidth: 2).allowsHitTesting(false))
                 .contentShape(shape)
-                .opacity(enabled ? (configuration.isPressed ? 0.72 : 1) : 0.4)
+                .scaleEffect(configuration.isPressed && enabled && !reduceMotion ? 0.975 : 1)
+                .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
                 .onHover { hovered = $0 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+                .animation(reduceMotion ? nil : .spring(response: 0.18, dampingFraction: 0.8), value: configuration.isPressed)
         }
     }
 }
@@ -269,47 +334,61 @@ struct PulseButtonStyle: ButtonStyle {
 struct PulseDisclosure<Content: View>: View {
     let title: String
     private let expansion: Binding<Bool>?
+    private let embedded: Bool
     @State private var expanded: Bool
     private let content: Content
-    init(_ title: String, isExpanded: Binding<Bool>? = nil, initiallyExpanded: Bool = false,
+    init(_ title: String, isExpanded: Binding<Bool>? = nil, initiallyExpanded: Bool = false, embedded: Bool = false,
          @ViewBuilder content: () -> Content) {
         self.title = title
         self.expansion = isExpanded
+        self.embedded = embedded
         self._expanded = State(initialValue: initiallyExpanded)
         self.content = content()
     }
     var body: some View {
         DisclosureGroup(isExpanded: expansion ?? $expanded) { content } label: { Text(title) }
-            .disclosureGroupStyle(PulseDisclosureStyle())
+            .disclosureGroupStyle(PulseDisclosureStyle(embedded: embedded))
     }
 }
 
 struct PulseDisclosureStyle: DisclosureGroupStyle {
+    var embedded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: embedded ? 8 : 12, style: .continuous) }
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { configuration.isExpanded.toggle() } label: {
-                HStack(spacing: 12) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
                     configuration.label.multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
-                    Image(systemName: configuration.isExpanded ? "chevron.up" : "chevron.down")
-                        .font(PulseTheme.font(size: 12, weight: .semibold))
-                        .foregroundStyle(PulseTheme.secondary).accessibilityHidden(true)
+                    Image(systemName: "chevron.right")
+                        .font(PulseTheme.font(size: 11, weight: .semibold))
+                        .foregroundStyle(PulseTheme.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isExpanded)
+                        .accessibilityHidden(true)
                 }
                 .font(PulseTheme.font(size: 13, weight: .medium))
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .padding(.horizontal, embedded ? 10 : 14).padding(.vertical, embedded ? 10 : 12)
+                .frame(maxWidth: .infinity, minHeight: embedded ? 40 : 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PulseRowButtonStyle())
             .accessibilityValue(L10n.text(configuration.isExpanded ? "已展开" : "已收起"))
             if configuration.isExpanded {
-                Divider().padding(.horizontal, 14)
+                Divider().padding(.horizontal, embedded ? 10 : 14)
                 VStack(alignment: .leading, spacing: 12) { configuration.content }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(embedded ? 10 : 14)
             }
         }
-        .background(PulseTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.08)).allowsHitTesting(false))
+        .background(embedded ? Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025) : PulseTheme.surface, in: shape)
+        .overlay(shape.strokeBorder(embedded ? Color.clear : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
+        .clipped()
     }
 }
 

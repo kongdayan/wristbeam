@@ -14,20 +14,29 @@ struct SyncPage: View {
         VStack(alignment: .leading, spacing: PulseTheme.sectionSpacing) {
             PulseCard {
                 VStack(alignment: .leading, spacing: 14) {
-                    Label(L10n.text(model.workflow.summary), systemImage: model.storageIssues.isEmpty ? "externaldrive" : "exclamationmark.triangle")
-                        .font(PulseTheme.font(size: 20, weight: .semibold))
-                        .foregroundStyle(model.storageIssues.isEmpty ? Color.primary : PulseTheme.warning)
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { receiveAction; uploadAction; Spacer() }
-                        VStack(alignment: .leading, spacing: 10) { receiveAction; uploadAction }
+                        HStack(spacing: 12) {
+                            Label(L10n.text(model.workflow.summary), systemImage: model.storageIssues.isEmpty ? "externaldrive" : "exclamationmark.triangle")
+                                .font(PulseTheme.font(size: 17, weight: .semibold))
+                                .foregroundStyle(model.storageIssues.isEmpty ? Color.primary : PulseTheme.warning)
+                            Spacer(minLength: 8)
+                            HStack(spacing: 8) { receiveAction; uploadAction }
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(L10n.text(model.workflow.summary), systemImage: model.storageIssues.isEmpty ? "externaldrive" : "exclamationmark.triangle")
+                                .font(PulseTheme.font(size: 17, weight: .semibold))
+                                .foregroundStyle(model.storageIssues.isEmpty ? Color.primary : PulseTheme.warning)
+                            PulseFlowLayout(spacing: 8) { receiveAction; uploadAction }
+                        }
                     }
                     if model.bluetooth.isTransferringFiles || model.uploads.isSyncing { ProgressView().controlSize(.small) }
                     if !model.storageIssues.isEmpty {
                         Button(L10n.text("重试本地存储")) { model.retryLocalStorage() }.buttonStyle(PulseButtonStyle())
                     }
+                    Divider().opacity(0.6)
+                    SyncProgressView(model: model, embedded: true)
                 }
             }
-            SyncProgressView(model: model)
             PulseCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(L10n.text("本地数据")).font(PulseTheme.font(size: 17, weight: .semibold))
@@ -60,23 +69,24 @@ struct SyncPage: View {
                         Text(L10n.text("暂无原始文件，连接手表接收数据或导入 FIT。" )).foregroundStyle(PulseTheme.secondary)
                     }
                     ForEach(model.uploads.visibleJobs.prefix(12)) { job in
-                        PulseCard {
-                            VStack(alignment: .leading, spacing: 7) {
-                                HStack {
-                                    Text(L10n.text(job.dataType.label)).font(PulseTheme.font(size: 12, weight: .medium)).help(job.originalName)
-                                    Spacer()
-                                    Text(L10n.text(!model.cloudSyncEnabled && !job.state.isComplete ? "已保存到本机" : job.state.label))
-                                        .foregroundStyle(job.state.isComplete ? PulseTheme.mint : PulseTheme.secondary)
-                                }
-                                Text(job.createdAt, style: .date).foregroundStyle(PulseTheme.secondary)
-                                if model.cloudSyncEnabled { Text(L10n.text(job.detail)).foregroundStyle(PulseTheme.secondary) }
-                                if model.cloudSyncEnabled, job.dataType == .activity, job.state.isComplete,
-                                   let id = job.cloudStatus?.activityID, !id.isEmpty, id.allSatisfy({ $0.isNumber }),
-                                   let url = URL(string: "https://connect.\(model.cloud.region.domain)/modern/activity/\(id)") {
-                                    Link(L10n.text("在\(model.cloud.region.title)查看运动 ↗"), destination: url)
-                                }
-                            }.font(PulseTheme.font(size: 11))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(L10n.text(job.dataType.label)).font(PulseTheme.font(size: 12, weight: .medium)).help(job.originalName)
+                                Spacer()
+                                Text(L10n.text(!model.cloudSyncEnabled && !job.state.isComplete ? "已保存到本机" : job.state.label))
+                                    .foregroundStyle(job.state.isComplete ? PulseTheme.mint : PulseTheme.secondary)
+                            }
+                            Text(job.createdAt, style: .date).foregroundStyle(PulseTheme.secondary)
+                            if model.cloudSyncEnabled { Text(L10n.text(job.detail)).foregroundStyle(PulseTheme.secondary) }
+                            if model.cloudSyncEnabled, job.dataType == .activity, job.state.isComplete,
+                               let id = job.cloudStatus?.activityID, !id.isEmpty, id.allSatisfy({ $0.isNumber }),
+                               let url = URL(string: "https://connect.\(model.cloud.region.domain)/modern/activity/\(id)") {
+                                Link(L10n.text("在\(model.cloud.region.title)查看运动 ↗"), destination: url)
+                            }
                         }
+                        .font(PulseTheme.font(size: 11))
+                        .padding(.vertical, 8)
+                        Divider().opacity(0.55)
                     }
                 }
             }

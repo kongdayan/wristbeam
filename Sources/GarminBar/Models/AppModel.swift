@@ -28,6 +28,10 @@ final class AppModel: ObservableObject {
     var hrvRequestID = UUID()
     var hrvMessageDay: String?
     var hrvStore: GarminHRVStore?
+    @Published var dailySummaryReport: DailySummaryReport?
+    @Published var dailySummaryLoading = false
+    var dailySummaryStore: DailySummaryStore?
+    var dailySummaryRequestID = UUID()
     @Published var detailMetric: MetricKind? = nil {
         didSet { if let kind = detailMetric, kind != oldValue { scrollPositions.offsets.removeValue(forKey: "metric." + kind.rawValue) } }
     }
@@ -278,8 +282,8 @@ final class AppModel: ObservableObject {
     var preferredColorScheme: ColorScheme? { appearance == .system ? nil : appearance == .light ? .light : .dark }
     var menuVisibleMetrics: [MetricKind] { MetricKind.allCases.filter { menuMetrics.contains($0) && availableMetricKinds.contains($0) } }
     var floatingColumns: Int { min(floatingSize.columns, max(1, visibleMetrics.count)) }
-    var floatingWidth: CGFloat { min(520, floatingSize.width) * min(1.3, fontScale) }
-    var floatingHeight: CGFloat { floatingDetailed ? 470 + 140 * (fontScale - 1) : 280 + 100 * (fontScale - 1) }
+    var floatingWidth: CGFloat { min(500, floatingSize.width) * min(1.3, fontScale) }
+    var floatingHeight: CGFloat { floatingDetailed ? 302 + 96 * (fontScale - 1) : 146 + 56 * (fontScale - 1) }
     func selectedMetrics(for destination: MetricDestination) -> Set<MetricKind> {
         switch destination { case .dashboard: return dashboardMetrics; case .floating: return floatingMetrics; case .menu: return menuMetrics }
     }
@@ -383,6 +387,12 @@ final class AppModel: ObservableObject {
         guard owner == seriesOwner, cloud.isAuthenticated else { return }
         if let report = snapshot.hrv { applyHRV(report) }
         for sample in snapshot.samples where !sample.kind.isOvernightHRV { receive(sample) }
+        if !snapshot.samples.isEmpty {
+            var report = dailySummaryReport ?? DailySummaryReport()
+            report.merge(day: Date(), samples: snapshot.samples)
+            dailySummaryReport = report
+            dailySummaryStore?.save(report)
+        }
         for (kind, note) in snapshot.notes where metrics[kind] == nil || isStale(kind) { metricNotes[kind] = note }
         healthStatus = snapshot.detail
         if let series = snapshot.solarSeries { mergeSeries([.solarIntensity: series], day: series.day) }
@@ -486,6 +496,39 @@ final class AppModel: ObservableObject {
         }
         let hrvPoints = (0..<84).map { index in MetricSeriesPoint(timestamp: day.addingTimeInterval(Double(index) * 300), value: 48 + 15 * sin(Double(index) * 0.3), origin: .cloud) }
         applyHRV(GarminHRVReport(summaries: hrvDays, nights: [GarminHealthMetrics.calendarDate(day): hrvPoints], refreshedAt: Date()))
+        var summaryReport = DailySummaryReport()
+        for offset in 0..<28 {
+            let date = Calendar.current.date(byAdding: .day, value: offset - 27, to: day)!
+            let wave = sin(Double(offset) * 0.6)
+            let pairs: [(String, Double)] = [
+                ("daily.restingHeartRate", 52 + 3 * wave),
+                ("daily.lastSevenDaysAvgRestingHeartRate", 52 + wave),
+                ("daily.sleepingSeconds", max(5.2, min(9.0, 7.4 + 0.9 * cos(Double(offset) * 0.55)))),
+                ("steps", max(2400, 7600 + 2600 * sin(Double(offset) * 0.75))),
+                ("daily.dailyStepGoal", 8000),
+                ("daily.totalDistanceMeters", max(1.8, 5.8 + 2.1 * sin(Double(offset) * 0.75))),
+                ("calories", 1920 + 260 * wave),
+                ("daily.activeKilocalories", max(180, 420 + 180 * wave)),
+                ("daily.bmrKilocalories", 1540),
+                ("floors", max(2, 8 + 4 * cos(Double(offset) * 0.5))),
+                ("intensityMinutes", max(0, 32 + 24 * sin(Double(offset) * 0.8))),
+                ("daily.moderateIntensityMinutes", max(0, 20 + 14 * sin(Double(offset) * 0.8))),
+                ("daily.vigorousIntensityMinutes", max(0, 6 + 5 * sin(Double(offset) * 0.8))),
+                ("daily.averageStressLevel", max(14, 28 + 9 * cos(Double(offset) * 0.6))),
+                ("daily.bodyBatteryHighestValue", min(100, 82 + 12 * sin(Double(offset) * 0.5))),
+                ("daily.bodyBatteryLowestValue", max(10, 24 + 8 * cos(Double(offset) * 0.5))),
+                ("daily.bodyBatteryChargedValue", max(25, 58 + 14 * sin(Double(offset) * 0.5))),
+                ("daily.bodyBatteryDrainedValue", max(25, 52 + 12 * cos(Double(offset) * 0.45))),
+                ("daily.averageSpo2", min(100, 97 + sin(Double(offset) * 0.4))),
+                ("daily.avgWakingRespirationValue", 15.1 + 0.6 * wave),
+                ("daily.sedentarySeconds", max(4.5, 7.8 + 1.4 * cos(Double(offset) * 0.65)))
+            ]
+            let samples = pairs.compactMap { id, val in
+                MetricKind(rawValue: id).map { MetricSample(kind: $0, value: val, source: "演示", timestamp: date, origin: .cloud, timestampIsMeasurement: false) }
+            }
+            summaryReport.merge(day: date, samples: samples)
+        }
+        dailySummaryReport = summaryReport
         healthStatus = "演示预览 · 所有数值均为模拟数据"
     }
 }

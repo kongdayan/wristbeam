@@ -20,7 +20,7 @@ enum PulsePanelSize: String, CaseIterable, Identifiable {
     case small, medium, large
     var id: String { rawValue }
     var title: String { switch self { case .small: return L10n.text("小"); case .medium: return L10n.text("中"); case .large: return L10n.text("大") } }
-    var width: Double { switch self { case .small: return 360; case .medium: return 460; case .large: return 620 } }
+    var width: Double { switch self { case .small: return 310; case .medium: return 380; case .large: return 460 } }
     var columns: Int { switch self { case .small: return 1; case .medium: return 2; case .large: return 3 } }
 }
 

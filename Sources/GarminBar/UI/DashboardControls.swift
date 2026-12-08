@@ -33,28 +33,30 @@ struct WatchBatteryBadge: View {
 
 struct DashboardConnectionStatus: View {
     @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
     var body: some View {
         HStack(spacing: 4) {
             Button { model.page = .watch } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: "applewatch")
                     Text(L10n.text(model.workflow.connectionTitle))
                     WatchBatteryBadge(model: model)
                     StatusDot(active: model.bluetooth.isConnected)
-                }.padding(.vertical, 5).padding(.horizontal, 3).contentShape(Rectangle())
+                }.padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }.help(L10n.text(model.bluetooth.status))
-            Divider().frame(height: 16).padding(.horizontal, 4)
+            Divider().frame(height: 14).padding(.horizontal, 2)
             Button { model.page = .account } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: model.workflow.accountSymbol)
                     Text(L10n.text(model.workflow.accountTitle))
                     StatusDot(active: model.workflow.cloudActive)
-                }.padding(.vertical, 5).padding(.horizontal, 3).contentShape(Rectangle())
+                }.padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }.help(L10n.text(model.cloud.region.title))
         }.fixedSize(horizontal: true, vertical: false)
             .buttonStyle(PulseRowButtonStyle()).font(PulseTheme.font(size: 11, weight: .medium))
-            .padding(8).background(PulseTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.primary.opacity(0.07)))
+            .padding(4).background(PulseTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
     }
 }
 
@@ -62,13 +64,22 @@ struct DashboardStylePanel: View {
     @ObservedObject var model: AppModel
     @State private var search = ""
     @State private var expanded = Set(MetricCategory.allCases)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var available: [MetricKind] {
         MetricKind.allCases.filter { model.availableMetricKinds.contains($0) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)) }
     }
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-            Text(L10n.text("显示样式")).font(PulseTheme.font(size: 18, weight: .semibold))
+            HStack {
+                Text(L10n.text("显示样式")).font(PulseTheme.font(size: 18, weight: .semibold))
+                Spacer()
+                Text("\(model.dashboardVisibleMetrics.count) / \(model.availableMetricKinds.count)")
+                    .font(PulseTheme.font(size: 11, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(PulseTheme.mint)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(PulseTheme.mint.opacity(0.12), in: Capsule())
+            }
             HStack {
                 Text(L10n.text("每行"))
                 PulseMenuPicker("每行", selection: $model.dashboardColumns,
@@ -91,19 +102,35 @@ struct DashboardStylePanel: View {
                 Button(L10n.text("基础选择")) { model.dashboardMetrics = DashboardSharing.basicMetrics.intersection(model.availableMetricKinds) }
                 Button(L10n.text("全取消")) { model.dashboardMetrics = [] }
             }.buttonStyle(PulseButtonStyle()).controlSize(.small)
-            TextField(L10n.text("搜索指标"), text: $search).textFieldStyle(.roundedBorder)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(PulseTheme.secondary)
+                TextField(L10n.text("搜索指标"), text: $search).textFieldStyle(.plain)
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(PulseTheme.secondary) }
+                        .buttonStyle(.plain).accessibilityLabel(L10n.text("清除搜索"))
+                }
+            }
+            .padding(.horizontal, 9).padding(.vertical, 6)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PulseTheme.separator.opacity(0.7), lineWidth: 1).allowsHitTesting(false))
             Group {
                 VStack(spacing: 6) {
                     ForEach(MetricCategory.allCases) { category in
                         let items = available.filter { $0.category == category }
                         if !items.isEmpty {
+                            let isOpen = expanded.contains(category) || !search.isEmpty
                             VStack(spacing: 5) {
                                 HStack {
                                     Button {
-                                        if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
+                                        withAnimation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85)) {
+                                            if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
+                                        }
                                     } label: {
                                         HStack {
-                                            Image(systemName: expanded.contains(category) ? "chevron.down" : "chevron.right").frame(width: 14)
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                                                .frame(width: 14)
                                             Text(category.title); Spacer()
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(PulseRowButtonStyle())
@@ -111,7 +138,7 @@ struct DashboardStylePanel: View {
                                         model.select(items, enabled: !items.allSatisfy { model.dashboardMetrics.contains($0) }, destination: .dashboard)
                                     }.buttonStyle(.borderless)
                                 }.font(PulseTheme.font(size: 12, weight: .semibold)).padding(.vertical, 7)
-                                if expanded.contains(category) || !search.isEmpty {
+                                if isOpen {
                                     ForEach(items) { kind in
                                         Toggle(isOn: Binding(get: { model.dashboardMetrics.contains(kind) }, set: {
                                             model.select([kind], enabled: $0, destination: .dashboard)

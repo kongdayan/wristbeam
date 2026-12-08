@@ -12,7 +12,7 @@ production += [sources / "Developer/DeveloperConfiguration.swift", sources / "De
 production += [sources / "Models/ActivityMetricCatalog.swift", sources / "Models/ConnectIQLibrary.swift"]
 production += [sources / "Models" / name for name in ("Metrics.swift", "MetricFreshness.swift", "HealthAccountScope.swift", "ChartSampling.swift", "HealthHistoryReader.swift", "AppStorage.swift", "LocalDataArchive.swift", "LocalStorageMaintenance.swift", "ConnectionPolicy.swift", "WorkflowPresentation.swift", "MetricTimeSeries.swift", "DisplaySettings.swift", "DashboardSharing.swift", "PulseWidgetSnapshot.swift", "WatchDiscovery.swift", "Localization.swift", "SoftwareRelease.swift")]
 production += [sources / "Cloud" / name for name in (
-    "GarminCloudModels.swift", "GarminFITFileClassifier.swift", "GarminHealthMetrics.swift", "GarminHRV.swift", "GarminDailySeries.swift",
+    "GarminCloudModels.swift", "GarminFITFileClassifier.swift", "GarminHealthMetrics.swift", "GarminHRV.swift", "GarminDailySeries.swift", "GarminDailySummaryHistory.swift",
     "GarminChinaCloud.swift", "GarminUploadQueue.swift", "GarminWeather.swift", "OpenMeteoWeather.swift", "GarminActivities.swift", "ActivityLibrary.swift",
     "ConnectIQModels.swift", "ConnectIQSettingsCloud.swift")]
 

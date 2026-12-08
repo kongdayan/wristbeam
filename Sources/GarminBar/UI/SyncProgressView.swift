@@ -2,18 +2,26 @@ import SwiftUI
 
 struct SyncProgressView: View {
     @ObservedObject var model: AppModel
+    var embedded = false
     var body: some View {
-        PulseCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(L10n.text("数据流向")).font(PulseTheme.font(size: 17, weight: .semibold))
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        watch; Image(systemName: "arrow.right").foregroundStyle(PulseTheme.secondary)
-                        local; Image(systemName: "arrow.right").foregroundStyle(PulseTheme.secondary)
-                        cloud
-                    }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 14) { watch; local; cloud }
+        if embedded {
+            pipeline
+        } else {
+            PulseCard { pipeline }
+        }
+    }
+    private var pipeline: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.text("数据流向")).font(PulseTheme.font(size: 13, weight: .semibold)).foregroundStyle(PulseTheme.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    watch
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PulseTheme.secondary.opacity(0.7)).padding(.top, 3)
+                    local
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PulseTheme.secondary.opacity(0.7)).padding(.top, 3)
+                    cloud
                 }
+                VStack(alignment: .leading, spacing: 12) { watch; local; cloud }
             }
         }
     }
@@ -24,10 +32,10 @@ struct SyncProgressView: View {
     }
     private func date(_ value: Date?) -> String { value?.formatted(.dateTime.month().day().hour().minute().locale(L10n.locale)) ?? "—" }
     private func stage(_ title: String, _ status: String, _ detail: String, _ symbol: String, _ active: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(L10n.text(title), systemImage: symbol).font(PulseTheme.font(size: 14, weight: .semibold)).foregroundStyle(active ? PulseTheme.mint : PulseTheme.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            Label(L10n.text(title), systemImage: symbol).font(PulseTheme.font(size: 13, weight: .semibold)).foregroundStyle(active ? PulseTheme.mint : PulseTheme.secondary)
             Text(L10n.text(status)).font(PulseTheme.font(size: 12))
-            Text(L10n.text(detail)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-        }.frame(minWidth: 140, alignment: .leading).accessibilityElement(children: .combine)
+            Text(L10n.text(detail)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary).monospacedDigit()
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }

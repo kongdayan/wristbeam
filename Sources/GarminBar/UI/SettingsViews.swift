@@ -13,35 +13,44 @@ struct SettingsRootView: View {
     @ObservedObject var model: AppModel
     var onLayout: (([String: CGRect]) -> Void)? = nil
     @State private var columns: NavigationSplitViewVisibility = .all
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Image(systemName: "waveform.path.ecg").font(PulseTheme.font(size: 25)).foregroundStyle(PulseTheme.mint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("腕映")).font(PulseTheme.font(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("app-brand")
-                            .background { if onLayout != nil { recordBounds("app-brand") } }
-                        Text(L10n.text("腕上健康，桌面可见。")).font(PulseTheme.font(size: 9, weight: .medium)).foregroundStyle(PulseTheme.secondary)
-                    }
-                }.padding(.top, 12)
-                sidebarNavigation
-                VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(PulseTheme.font(size: 16, weight: .semibold))
+                        .foregroundStyle(PulseTheme.mint)
+                        .frame(width: 28, height: 28)
+                        .background(PulseTheme.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Text(L10n.text("腕映"))
+                        .font(PulseTheme.font(size: 16, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("app-brand")
+                        .background { if onLayout != nil { recordBounds("app-brand") } }
+                    Spacer(minLength: 4)
                     Button { model.onShowMenu?() } label: {
-                        sidebarAction("打开菜单栏", symbol: "menubar.rectangle")
+                        Image(systemName: "menubar.rectangle")
+                            .font(PulseTheme.font(size: 13, weight: .medium))
+                            .foregroundStyle(PulseTheme.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
-                }.buttonStyle(PulseRowButtonStyle())
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack { StatusDot(active: model.bluetooth.isConnected); Text(L10n.text(model.workflow.connectionTitle)) }
-                    HStack { StatusDot(active: model.workflow.cloudActive); Text(L10n.text(model.workflow.accountTitle)) }
-                }.font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
-                .padding(.bottom, 14)
-            }.padding(.horizontal, 18).frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.025))
-                .navigationSplitViewColumnWidth(min: 210 * sidebarScale, ideal: 230 * sidebarScale, max: 320)
+                    .buttonStyle(PulseRowButtonStyle())
+                    .help(L10n.text("打开菜单栏"))
+                    .accessibilityLabel(L10n.text("打开菜单栏"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+                sidebarNavigation
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationSplitViewColumnWidth(min: 196 * sidebarScale, ideal: 216 * sidebarScale, max: 280)
         } detail: {
             ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: PulseTheme.sectionSpacing) {
+                VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
                     if let kind = model.detailMetric {
                         if kind.isOvernightHRV { HRVDetailView(model: model, kind: kind) } else { MetricDetailView(model: model, kind: kind) }
                     } else {
@@ -58,7 +67,9 @@ struct SettingsRootView: View {
                     }
                 }.id("settings-top").frame(maxWidth: contentMaximumWidth, alignment: .leading)
                     .padding(PulseLayout.pageInset)
-                    .frame(maxWidth: .infinity, alignment: model.page.isSettings || model.page == .overview || model.page == .connectIQ ? .center : .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.page)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.detailMetric)
                     .background(ScrollPositionKeeper(positions: model.scrollPositions, key: model.mainScrollKey))
             }.id(model.mainScrollKey)
             .onChange(of: model.activityBrowsing) { _ in
@@ -75,10 +86,9 @@ struct SettingsRootView: View {
             .onPreferenceChange(PulseLayoutBoundsKey.self) { onLayout?($0) }
     }
     private var contentMaximumWidth: CGFloat {
-        if model.page.isSettings { return 780 }
-        if model.page == .overview && model.detailMetric == nil { return PulseLayout.dashboardMaximumWidth }
-        if model.page == .connectIQ { return PulseLayout.dashboardMaximumWidth }
-        return .infinity
+        if model.detailMetric != nil { return PulseLayout.dashboardMaximumWidth }
+        if model.page == .overview || model.page == .connectIQ || model.page == .activities { return PulseLayout.dashboardMaximumWidth }
+        return PulseLayout.contentMaximumWidth
     }
     private var sidebarNavigation: some View {
         ScrollViewReader { sidebar in
@@ -125,7 +135,7 @@ struct SettingsRootView: View {
     }
     private var pageHeader: some View {
         Text(L10n.text(model.page == .settings ? "常规设置" : model.page.title))
-            .font(PulseTheme.font(size: 27, weight: .semibold))
+            .font(PulseTheme.font(size: 24, weight: .semibold))
             .accessibilityIdentifier("page-title")
             .background { if onLayout != nil { recordBounds("page-title") } }
     }
@@ -150,20 +160,20 @@ struct OverviewPage: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
-            VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center) { title; Spacer(minLength: 12); DashboardConnectionStatus(model: model) }
-                VStack(alignment: .leading, spacing: 12) { title; DashboardConnectionStatus(model: model) }
-            }
-            if !model.storageIssues.isEmpty {
-                Button { model.openSettings(.sync) } label: {
-                    Label(L10n.text("本地保存或读取异常"), systemImage: "exclamationmark.triangle")
-                }.buttonStyle(PulseButtonStyle()).tint(.orange)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { refreshStatus; Spacer(minLength: 8); dashboardActions }
-                VStack(alignment: .leading, spacing: 12) { refreshStatus; dashboardActions }
-            }
+            VStack(alignment: .leading, spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) { title; Spacer(minLength: 12); DashboardConnectionStatus(model: model) }
+                    VStack(alignment: .leading, spacing: 8) { title; DashboardConnectionStatus(model: model) }
+                }
+                if !model.storageIssues.isEmpty {
+                    Button { model.openSettings(.sync) } label: {
+                        Label(L10n.text("本地保存或读取异常"), systemImage: "exclamationmark.triangle")
+                    }.buttonStyle(PulseButtonStyle()).tint(.orange)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { refreshStatus; Spacer(minLength: 8); dashboardActions }
+                    VStack(alignment: .leading, spacing: 8) { refreshStatus; dashboardActions }
+                }
             }
             if model.preview && model.previewSetup {
                 Button(L10n.text("加载演示数据")) { model.previewSetup = false; model.enablePreview() }.buttonStyle(PulseButtonStyle())
@@ -171,10 +181,15 @@ struct OverviewPage: View {
             if (!model.preview || model.previewSetup) && !model.bluetooth.sessionActivated && !model.bluetooth.isConnected && model.availableMetricKinds.isEmpty && !model.cloud.isAuthenticated { FirstConnectionGuide(model: model) }
             if model.dashboardGrouped {
                 ForEach(MetricLayout.dashboardSections(model.dashboardVisibleMetrics)) { section in
-                    VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: PulseLayout.itemGap) {
-                            Text(section.title).font(PulseTheme.font(size: 16, weight: .semibold))
-                            Text("\(section.metrics.count)").font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            Text(section.title).font(PulseTheme.font(size: 14, weight: .semibold)).foregroundStyle(PulseTheme.secondary)
+                            Text("\(section.metrics.count)")
+                                .font(PulseTheme.font(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(section.id == "focus" ? PulseTheme.mint : PulseTheme.secondary)
+                                .padding(.horizontal, 6).padding(.vertical, 1.5)
+                                .background((section.id == "focus" ? PulseTheme.mint : Color.primary).opacity(0.08), in: Capsule())
                             Spacer(minLength: 0)
                         }.accessibilityAddTraits(.isHeader)
                         metricGrid(section.metrics, emphasized: section.id == "focus")
@@ -249,10 +264,11 @@ struct OverviewPage: View {
         }.buttonStyle(PulseButtonStyle()).controlSize(.regular)
     }
     private var title: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 27, weight: .semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 24, weight: .semibold))
             Text(Date(), format: .dateTime.month().day().weekday())
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                .lineLimit(1)
         }
     }
 }
@@ -260,15 +276,15 @@ struct OverviewPage: View {
 struct DevicePage: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
             Picker(L10n.text("设备"), selection: Binding(get: { model.page == .account ? AppPage.account : .watch }, set: { model.page = $0 })) {
                 Text(L10n.text("连接")).tag(AppPage.watch)
                 Text(L10n.text("设备账号")).tag(AppPage.account)
-            }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 260)
             if model.page == .account {
                 PulseCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(L10n.text("当前设备平台：Garmin（佳明）"), systemImage: "applewatch").font(PulseTheme.font(size: 15, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(L10n.text("当前设备平台：Garmin（佳明）"), systemImage: "applewatch").font(PulseTheme.font(size: 14, weight: .semibold))
                         Text(L10n.text("账号由设备平台决定。当前佳明设备使用佳明中国或国际账号。"))
                             .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
                     }
@@ -291,7 +307,7 @@ struct WatchPage: View {
             if bluetooth.hasSavedWatch || bluetooth.isConnected || bluetooth.isConnecting {
                 connectionSummary
             }
-            if bluetooth.access != .allowed || !bluetooth.sessionActivated || bluetooth.managerState == 4 {
+            if bluetooth.access != .allowed || bluetooth.managerState == 4 {
                 BluetoothPermissionGuide(bluetooth: bluetooth)
             }
             if (bluetooth.hasSavedWatch || bluetooth.canSyncFiles) && !bluetooth.isScanning && !bluetooth.isConnecting {
@@ -370,16 +386,15 @@ struct WatchPage: View {
             Toggle(L10n.text("显示其他附近设备"), isOn: $bluetooth.showAllDevices).font(PulseTheme.font(size: 11)).toggleStyle(.checkbox)
             WatchRequestCaptureCard(capture: bluetooth.requestCapture, connected: bluetooth.isConnected, preview: model.preview)
             if bluetooth.isConnected {
-                PulseCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(L10n.text("已发现的指标")).font(PulseTheme.font(size: 13, weight: .semibold))
-                        ForEach(MetricKind.allCases.filter { !$0.isDeviceStatus && $0.definition.service != nil }) { kind in
-                            HStack { MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)); Text(L10n.text(kind.title)); Spacer(); Text(L10n.text(bluetooth.availableMetrics.contains(kind) ? "已收到或已发现" : bluetooth.registeredMetrics.contains(kind) ? "已订阅，等待读数" : "未开放或待检测")).foregroundStyle(PulseTheme.secondary) }.font(PulseTheme.font(size: 12))
-                        }
-                        Divider().overlay(Color.primary.opacity(0.07))
-                        Text(L10n.text(bluetooth.transferStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                        Button(L10n.text("导出连接诊断")) { NSWorkspace.shared.activateFileViewerSelecting([bluetooth.diagnosticsURL()]) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+                    Text(L10n.text("已发现的指标")).font(PulseTheme.font(size: 13, weight: .semibold))
+                    ForEach(MetricKind.allCases.filter { !$0.isDeviceStatus && $0.definition.service != nil }) { kind in
+                        HStack { MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)); Text(L10n.text(kind.title)); Spacer(); Text(L10n.text(bluetooth.availableMetrics.contains(kind) ? "已收到或已发现" : bluetooth.registeredMetrics.contains(kind) ? "已订阅，等待读数" : "未开放或待检测")).foregroundStyle(PulseTheme.secondary) }.font(PulseTheme.font(size: 12))
                     }
+                    Divider().overlay(Color.primary.opacity(0.07))
+                    Text(L10n.text(bluetooth.transferStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                    Button(L10n.text("导出连接诊断")) { NSWorkspace.shared.activateFileViewerSelecting([bluetooth.diagnosticsURL()]) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
                 }
             }
         }
@@ -415,7 +430,7 @@ struct AccountPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Picker(L10n.text("账户区域"), selection: Binding(get: { cloud.region }, set: { model.showLogin = false; cloud.switchRegion($0) })) {
                         ForEach(GarminRegion.allCases) { Text(L10n.text($0.title)).tag($0) }
-                    }.pickerStyle(.segmented).disabled(model.uploads.isSyncing)
+                    }.pickerStyle(.segmented).frame(maxWidth: 280).disabled(model.uploads.isSyncing)
                     Text(L10n.text("先选择手表绑定的账户区域：中国账户使用佳明中国，其他账户使用国际区。请选择同一个佳明账号，避免文件归属不匹配。"))
                         .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
                 }
@@ -466,7 +481,7 @@ struct AccountPage: View {
                             PulseMenuPicker("账户关联手表", selection: $cloud.deviceId, choices: cloud.devices.map { .init(L10n.text($0.name), $0.id) })
                                 .onChange(of: cloud.deviceId) { value in model.watchUnitID = value }
                         }
-                        PulseDisclosure(L10n.text("手动指定设备")) {
+                        PulseDisclosure(L10n.text("手动指定设备"), embedded: true) {
                             TextField(L10n.text("设备编号（连接手表后自动识别）"), text: $model.watchUnitID).textFieldStyle(.roundedBorder)
                         }
                         Text(L10n.text("\(cloud.devices.count) 台设备已关联当前账户。"))

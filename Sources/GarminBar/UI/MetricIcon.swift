@@ -6,11 +6,7 @@ enum MetricIconArtwork {
     private static var cache: [String: NSImage] = [:]
 
     static func image(for kind: MetricKind) -> NSImage {
-        let key: String
-        if kind.rawValue.lowercased().contains("bodybattery") { key = "human-battery" }
-        else if kind == .steps { key = "footprints" }
-        else if kind.category == .stress { key = "speedometer" }
-        else { key = kind.symbol == "chart.bar.fill" ? kind.category.symbol : kind.symbol }
+        let key = symbolName(for: kind)
         if let image = cache[key] { return image }
         let image: NSImage
         if key == "human-battery" || key == "footprints" {
@@ -22,11 +18,58 @@ enum MetricIconArtwork {
         } else {
             image = NSImage(systemSymbolName: key, accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
+                ?? NSImage(systemSymbolName: kind.category.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
                 ?? NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: nil)!
         }
         image.isTemplate = true
         cache[key] = image
         return image
+    }
+
+    static func symbolName(for kind: MetricKind) -> String {
+        switch kind.rawValue {
+        case "bodyBattery": return "human-battery"
+        case "daily.bodyBatteryHighestValue": return "battery.100percent"
+        case "daily.bodyBatteryLowestValue": return "battery.25percent"
+        case "daily.bodyBatteryChargedValue": return "arrow.up.right.circle.fill"
+        case "daily.bodyBatteryDrainedValue": return "arrow.down.right.circle.fill"
+        case "steps": return "footprints"
+        case "daily.dailyStepGoal": return "target"
+        case "daily.totalDistanceMeters": return "map.fill"
+        case "daily.restingHeartRate": return "heart.circle.fill"
+        case "daily.lastSevenDaysAvgRestingHeartRate": return "heart.text.square.fill"
+        case "daily.minHeartRate": return "arrow.down.heart.fill"
+        case "daily.maxHeartRate": return "arrow.up.heart.fill"
+        case "hrv": return "dot.radiowaves.left.and.right"
+        case "hrv.lastNight": return "waveform.path.ecg"
+        case "hrv.weeklyAverage": return "chart.line.uptrend.xyaxis"
+        case "hrv.lastNightHigh": return "bolt.heart.fill"
+        case "hrv.status": return "checkmark.seal.fill"
+        case "stress", "daily.averageStressLevel": return "speedometer"
+        case "daily.maxStressLevel": return "exclamationmark.triangle.fill"
+        case "daily.restStressDuration", "daily.restStressPercentage": return "leaf.fill"
+        case "daily.lowStressDuration", "daily.lowStressPercentage": return "wind"
+        case "daily.mediumStressDuration", "daily.mediumStressPercentage": return "flame"
+        case "daily.highStressDuration", "daily.highStressPercentage": return "flame.fill"
+        case "daily.activityStressDuration", "daily.activityStressPercentage": return "figure.run"
+        case "daily.uncategorizedStressDuration", "daily.uncategorizedStressPercentage": return "questionmark.circle"
+        case "daily.sleepingSeconds": return "bed.double.fill"
+        case "daily.sedentarySeconds": return "chair.lounge.fill"
+        case "daily.highlyActiveSeconds": return "bolt.fill"
+        case "daily.activeKilocalories": return "flame.fill"
+        case "daily.bmrKilocalories": return "flame"
+        case "daily.netRemainingKilocalories": return "scalemass.fill"
+        case "daily.floorsDescended": return "arrow.down.forward"
+        case "daily.userFloorsAscendedGoal": return "flag.fill"
+        case "daily.moderateIntensityMinutes": return "figure.walk"
+        case "daily.vigorousIntensityMinutes": return "figure.highintensity.intervaltraining"
+        case "daily.intensityMinutesGoal": return "target"
+        case "daily.averageSpo2", "daily.lowestSpo2": return "drop.fill"
+        case "daily.avgWakingRespirationValue", "daily.highestRespirationValue", "daily.lowestRespirationValue": return "lungs.fill"
+        default:
+            return kind.symbol == "chart.bar.fill" ? kind.category.symbol : kind.symbol
+        }
     }
 
     /// Text attachments do not inherit template-image tinting. Resolve the actual

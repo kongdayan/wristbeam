@@ -56,9 +56,9 @@ struct DeveloperSettingsPage: View {
                 VStack(alignment:.leading,spacing:12) {
                     HStack { StatusDot(active:access.running); Text(L10n.text(access.status)); Spacer(); Text(L10n.format("已处理 {0} 次请求",String(access.requestCount))) }.font(PulseTheme.font(size:11))
                     Text(access.baseURL + "/mcp").font(PulseTheme.font(size:12,design:.monospaced)).textSelection(.enabled)
-                    PulseDisclosure(L10n.text("客户端配置示例")) {
+                    PulseDisclosure(L10n.text("客户端配置示例"), embedded: true) {
                         Text(L10n.text(access.configuration.requiresAPIKey ? "支持手动 Bearer 密钥的 Streamable HTTP 客户端；不提供 OAuth 登录。配置格式因 AI 客户端而异。" : "在客户端选择无认证。服务地址需可被客户端访问；不提供 OAuth 登录。"))
-                            .font(PulseTheme.font(size:11)).foregroundStyle(PulseTheme.secondary).padding(.vertical,8)
+                            .font(PulseTheme.font(size:11)).foregroundStyle(PulseTheme.secondary).padding(.vertical,4)
                         Text(access.clientExample).font(PulseTheme.font(size:11,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                     }
                     Link(L10n.text("接口文档与 Python SDK ↗"),destination:URL(string:"https://github.com/kongdayan/wristbeam/blob/main/docs/developer/API.md")!)
@@ -68,15 +68,15 @@ struct DeveloperSettingsPage: View {
                 PreferenceLine(title:"启用数据更新 Webhook",note:"开启后，将所选健康指标与同步状态发送到下方地址。目标服务会获得这些数据，请只填写你信任的接收端。") { Toggle("",isOn:$access.configuration.webhookEnabled).labelsHidden().toggleStyle(.switch) }
                 PreferenceLine(title:"接收地址") { TextField("https://your-service.example/hook",text:$access.configuration.webhookURL).textFieldStyle(.roundedBorder) }
                 PreferenceLine(title:"合并投递间隔") { PulseMenuPicker("合并投递间隔", selection: $access.configuration.webhookInterval, choices: [.init(L10n.text("10 秒"), 10), .init(L10n.text("1 分钟"), 60), .init(L10n.text("5 分钟"), 300)]) }
-                PulseDisclosure(L10n.text("选择发送的指标")) {
+                PulseDisclosure(L10n.text("选择发送的指标"), embedded: true) {
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:180))],alignment:.leading) {
                         ForEach(kinds) { kind in
                             Toggle(L10n.text(kind.title),isOn:Binding(get:{access.configuration.webhookMetrics.contains(kind.rawValue)},set:{ selected in
                                 if selected { access.configuration.webhookMetrics.insert(kind.rawValue) } else { access.configuration.webhookMetrics.remove(kind.rawValue) }
                             })).toggleStyle(.checkbox)
                         }
-                    }.padding(.top,10)
-                }.padding(15)
+                    }.padding(.top,6)
+                }.padding(.horizontal, 14).padding(.vertical, 10)
                 DeveloperKeyControls(access:access, name:"webhook", title:"签名密钥")
                 VStack(alignment:.leading,spacing:6) {
                     Text(L10n.text(access.webhookStatus))

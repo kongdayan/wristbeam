@@ -3,23 +3,37 @@ import AppKit
 
 struct ActivitiesPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var library: ActivityLibrary
     @State private var showDownloads = false
+    init(model: AppModel) { self.model = model; library = model.activities }
     var body: some View {
-        VStack(alignment: .leading, spacing: PulseTheme.sectionSpacing) {
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
             if let id = model.selectedActivityID {
                 PulseBackButton(title: "返回运动记录") { model.goBack() }
                 ActivityDetailPage(library: model.activities, id: id).id(id)
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack { Text(L10n.text("运动记录")).font(PulseTheme.font(size: 27, weight: .semibold)); Spacer(); downloadsButton }
-                    VStack(alignment: .leading, spacing: 12) { Text(L10n.text("运动记录")).font(PulseTheme.font(size: 27, weight: .semibold)); downloadsButton }
+                    HStack(alignment: .center, spacing: 12) { pageTitle; Spacer(minLength: 12); headerActions }
+                    VStack(alignment: .leading, spacing: 10) { pageTitle; headerActions }
                 }
                 ActivityLibraryCard(model: model)
             }
         }.sheet(isPresented: $showDownloads) { ActivityDownloadsView(library: model.activities) }
     }
-    private var downloadsButton: some View {
-        Button { showDownloads = true } label: { Label(L10n.text("下载管理"), systemImage: "arrow.down.circle") }.buttonStyle(PulseButtonStyle())
+    private var pageTitle: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(L10n.text("运动记录")).font(PulseTheme.font(size: 24, weight: .semibold))
+            Text(L10n.format("已缓存 {0} 条运动", String(library.index.activities.count)))
+                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).monospacedDigit()
+        }
+    }
+    private var headerActions: some View {
+        PulseFlowLayout(spacing: 8) {
+            if library.busy { ProgressView().controlSize(.small) }
+            Button { library.requestPage(older: false) } label: { Label(L10n.text("刷新运动摘要"), systemImage: "arrow.clockwise") }
+                .disabled(!library.online || library.busy)
+            Button { showDownloads = true } label: { Label(L10n.text("下载管理"), systemImage: "arrow.down.circle") }
+        }.buttonStyle(PulseButtonStyle())
     }
 }
 
@@ -27,28 +41,52 @@ struct ActivityLibraryCard: View {
     @ObservedObject var model: AppModel
     @ObservedObject var library: ActivityLibrary
     @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(model: AppModel) { self.model = model; library = model.activities }
     private var matching: [GarminActivity] { model.activityBrowsing.matching(library.index.activities) }
     private var page: Int { model.activityBrowsing.validPage(count: matching.count) }
+    private var totalPages: Int { max(1, (matching.count + ActivityBrowsingState.pageSize - 1) / ActivityBrowsingState.pageSize) }
+    private var pageRangeText: String {
+        guard !matching.isEmpty else { return "0" }
+        let start = page * ActivityBrowsingState.pageSize + 1
+        let end = min((page + 1) * ActivityBrowsingState.pageSize, matching.count)
+        return "\(start)–\(end) / \(matching.count)"
+    }
+    private var visiblePageNumbers: [Int] {
+        guard totalPages > 1 else { return [0] }
+        if totalPages <= 7 { return Array(0..<totalPages) }
+        var pages = Set([0, totalPages - 1, page])
+        if page > 0 { pages.insert(page - 1) }
+        if page + 1 < totalPages { pages.insert(page + 1) }
+        return pages.sorted()
+    }
     private var state: ActivityListState {
         .resolve(total: library.index.activities.count, matches: matching.count, busy: library.busy,
             failed: library.statusIsError, cloudEnabled: model.cloudSyncEnabled, online: library.online)
     }
     var body: some View {
         PulseCard {
-            VStack(alignment: .leading, spacing: 14) {
-                ViewThatFits(in: .horizontal) {
-                    HStack { heading; Spacer(); refresh }
-                    VStack(alignment: .leading, spacing: 12) { heading; refresh }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(PulseTheme.secondary)
+                    TextField(L10n.text("搜索已缓存的运动名称或类型"), text: Binding(get: { model.activityBrowsing.search }, set: {
+                        model.activityBrowsing.search = $0; model.activityBrowsing.page = 0
+                    })).textFieldStyle(.plain).focused($searchFocused)
+                        .accessibilityIdentifier("activity-search")
+                    if !model.activityBrowsing.search.isEmpty {
+                        Button {
+                            model.activityBrowsing.search = ""
+                            model.activityBrowsing.page = 0
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(PulseTheme.secondary)
+                        }.buttonStyle(.plain).accessibilityLabel(L10n.text("清除搜索"))
+                    }
                 }
-                Text(L10n.text("打开运动自动加载详情，已下载内容可离线查看。"))
-                    .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
-                TextField(L10n.text("搜索已缓存的运动名称或类型"), text: Binding(get: { model.activityBrowsing.search }, set: {
-                    model.activityBrowsing.search = $0; model.activityBrowsing.page = 0
-                })).textFieldStyle(.roundedBorder).focused($searchFocused)
-                    .accessibilityIdentifier("activity-search")
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(searchFocused ? PulseTheme.mint.opacity(0.75) : PulseTheme.separator.opacity(0.65), lineWidth: 1).allowsHitTesting(false))
                 HStack {
-                    Text(L10n.format("已缓存 {0} 条运动", String(library.index.activities.count)))
+                    Text(L10n.text("打开运动自动加载详情，已下载内容可离线查看。"))
                     Spacer()
                     if let refreshed = library.index.refreshedAt { Text(refreshed, style: .date); Text(refreshed, style: .time) }
                 }.font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
@@ -66,36 +104,48 @@ struct ActivityLibraryCard: View {
                     }
                 }
                 if state == .content {
-                    ForEach(model.activityBrowsing.visible(library.index.activities)) { activity in
-                        Button { model.selectActivity(activity.id) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: activity.displaySymbol).font(.title3).foregroundStyle(PulseTheme.mint).frame(width: 28)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(activity.name.isEmpty ? activity.displayType : activity.name).font(PulseTheme.font(size: 14, weight: .medium)).lineLimit(2)
-                                    Text(activity.displayStartTime + " · " + activity.displayType).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                                }
-                                Spacer()
-                                if let duration = activity.statistics["duration"] { Text(ActivityMetricCatalog.duration(duration)).monospacedDigit() }
-                                if library.hasDetail(activity.id) { Label(L10n.text("已下载"), systemImage: "checkmark.circle").font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.mint) }
-                                Image(systemName: "chevron.right").foregroundStyle(PulseTheme.secondary)
-                            }.padding(.vertical, 8).padding(.horizontal, 6)
-                        }.buttonStyle(PulseRowButtonStyle()).accessibilityIdentifier("activity-" + activity.id)
-                        Divider()
-                    }
-                    HStack {
-                        Button(L10n.text("上一页")) { model.activityBrowsing.page = page - 1 }.disabled(page == 0)
-                        Text(L10n.format("第 {0} 页", String(page + 1))).monospacedDigit()
-                        Button(L10n.text("下一页")) { model.activityBrowsing.page = page + 1 }.disabled((page + 1) * ActivityBrowsingState.pageSize >= matching.count)
-                        Spacer()
-                    }.font(PulseTheme.font(size: 12))
+                    VStack(spacing: 0) {
+                        ForEach(model.activityBrowsing.visible(library.index.activities)) { activity in
+                            Button { model.selectActivity(activity.id) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: activity.displaySymbol).font(.title3).foregroundStyle(PulseTheme.mint)
+                                        .frame(width: 32, height: 32)
+                                        .background(PulseTheme.mint.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(activity.name.isEmpty ? activity.displayType : activity.name).font(PulseTheme.font(size: 14, weight: .medium)).lineLimit(2)
+                                        Text(activity.displayStartTime + " · " + activity.displayType).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                                    }
+                                    Spacer()
+                                    if let duration = activity.statistics["duration"] { Text(ActivityMetricCatalog.duration(duration)).monospacedDigit() }
+                                    if library.hasDetail(activity.id) { Label(L10n.text("已下载"), systemImage: "checkmark.circle.fill").font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.mint) }
+                                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PulseTheme.secondary)
+                                }.padding(.vertical, 9).padding(.horizontal, 8)
+                            }.buttonStyle(PulseRowButtonStyle()).accessibilityIdentifier("activity-" + activity.id)
+                            Divider().opacity(0.6)
+                        }
+                    }.animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: page)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                            Spacer(minLength: 8)
+                            paginationControls
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(pageRangeText).font(PulseTheme.font(size: 11)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                            paginationControls
+                        }
+                    }.padding(.top, 4)
                 } else { emptyState }
                 if !library.index.activities.isEmpty && !library.index.reachedEnd {
-                    Button(L10n.text("加载更早的摘要")) { library.requestPage(older: true) }.disabled(!library.online || library.busy)
+                    HStack {
+                        Button(L10n.text("加载更早的摘要")) { library.requestPage(older: true) }.disabled(!library.online || library.busy)
+                        Spacer()
+                    }
                 }
-                PulseDisclosure(L10n.text("自动刷新摘要")) {
+                PulseDisclosure(L10n.text("自动刷新摘要"), embedded: true) {
                     PulseMenuPicker("自动刷新摘要", selection: $library.refreshMinutes,
                         choices: [.init(L10n.text("关闭"), 0)] + [15, 30, 60, 180, 360, 1440].map { .init(L10n.format("每 {0} 分钟", String($0)), $0) })
-                        .frame(maxWidth: 310).padding(.top, 8)
+                        .frame(maxWidth: 310).padding(.top, 4)
                 }.font(PulseTheme.font(size: 12))
             }.buttonStyle(PulseButtonStyle())
         }.task(id: library.online) {
@@ -103,6 +153,25 @@ struct ActivityLibraryCard: View {
         }.onChange(of: model.activitySearchRequest) { _ in searchFocused = true }
     }
     private var heading: some View { Label(L10n.text("运动库"), systemImage: "figure.run").font(PulseTheme.font(size: 18, weight: .semibold)) }
+    private var paginationControls: some View {
+        HStack(spacing: 6) {
+            Button(L10n.text("上一页")) { model.activityBrowsing.page = max(0, page - 1) }
+                .buttonStyle(PulseButtonStyle(compact: true))
+                .disabled(page == 0)
+            ForEach(Array(visiblePageNumbers.enumerated()), id: \.offset) { idx, p in
+                if idx > 0 && visiblePageNumbers[idx - 1] + 1 < p {
+                    Text("…").font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary).padding(.horizontal, 2)
+                }
+                Button("\(p + 1)") { model.activityBrowsing.page = p }
+                    .buttonStyle(PulseButtonStyle(prominent: p == page, compact: true))
+                    .monospacedDigit()
+                    .accessibilityLabel(L10n.format("第 {0} 页", String(p + 1)))
+            }
+            Button(L10n.text("下一页")) { model.activityBrowsing.page = min(totalPages - 1, page + 1) }
+                .buttonStyle(PulseButtonStyle(compact: true))
+                .disabled((page + 1) * ActivityBrowsingState.pageSize >= matching.count)
+        }.font(PulseTheme.font(size: 12))
+    }
     private var refresh: some View {
         HStack {
             if library.busy { ProgressView().controlSize(.small) }

@@ -16,8 +16,13 @@ enum GarminHealthMetrics {
     }
 
     static func daily(_ data: Data, now: Date = Date()) throws -> [MetricSample] {
+        try daily(data, targetDay: now, now: now)
+    }
+
+    static func daily(_ data: Data, targetDay: Date, now: Date = Date()) throws -> [MetricSample] {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw GarminCloudError.invalidResponse("今日汇总格式不正确") }
-        guard object["calendarDate"] as? String == calendarDate(now) else { return [] }
+        guard object["calendarDate"] as? String == calendarDate(targetDay) else { return [] }
+        let stamp = Calendar.current.isDate(targetDay, inSameDayAs: now) ? now : Calendar.current.startOfDay(for: targetDay)
         var samples: [MetricSample] = []
         for kind in MetricKind.allCases {
             guard let key = kind.definition.dailyKey, let number = object[key] as? NSNumber,
@@ -27,11 +32,11 @@ enum GarminHealthMetrics {
             if key.localizedCaseInsensitiveContains("HeartRate"), value <= 0 || value >= 400 { continue }
             if key.localizedCaseInsensitiveContains("Spo2"), value <= 0 || value > 100 { continue }
             if key.hasPrefix("bodyBattery"), value > 100 { continue }
-            samples.append(MetricSample(kind: kind, value: value * kind.definition.scale, source: "佳明中国 · 今日已同步", timestamp: now, origin: .cloud, timestampIsMeasurement: false))
+            samples.append(MetricSample(kind: kind, value: value * kind.definition.scale, source: "佳明中国 · 今日已同步", timestamp: stamp, origin: .cloud, timestampIsMeasurement: false))
         }
         if let moderate = object["moderateIntensityMinutes"] as? NSNumber, let vigorous = object["vigorousIntensityMinutes"] as? NSNumber,
            moderate.doubleValue >= 0, vigorous.doubleValue >= 0, let kind = MetricKind(rawValue: "intensityMinutes") {
-            samples.append(MetricSample(kind: kind, value: moderate.doubleValue + 2 * vigorous.doubleValue, source: "佳明中国 · 今日已同步", timestamp: now, origin: .cloud, timestampIsMeasurement: false))
+            samples.append(MetricSample(kind: kind, value: moderate.doubleValue + 2 * vigorous.doubleValue, source: "佳明中国 · 今日已同步", timestamp: stamp, origin: .cloud, timestampIsMeasurement: false))
         }
         return samples
     }

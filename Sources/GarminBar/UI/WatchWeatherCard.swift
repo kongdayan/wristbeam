@@ -7,14 +7,15 @@ struct WatchWeatherCard: View {
     var body: some View {
         PulseCard {
             VStack(alignment: .leading, spacing: 14) {
-                PulseFlowLayout(spacing: 12) {
+                HStack(spacing: 12) {
                     Label(L10n.text("手表天气"), systemImage: "cloud.sun.fill").font(PulseTheme.font(size: 15, weight: .semibold))
+                    Spacer(minLength: 8)
                     Toggle(L10n.text("同步天气"), isOn: $weather.enabled).toggleStyle(.switch).disabled(preview)
                 }
                 Picker(L10n.text("天气来源"), selection: $weather.source) {
                     Text("Open-Meteo").tag(WatchWeatherSource.openMeteo)
                     Text(L10n.text("设备云账号")).tag(WatchWeatherSource.garmin)
-                }.pickerStyle(.segmented).disabled(preview)
+                }.pickerStyle(.segmented).frame(maxWidth: 280).disabled(preview)
                 Text(L10n.text(weather.source == .openMeteo ? "开启后，所选位置将用于查询 Open-Meteo 天气，每 15 分钟更新一次。" : "使用设备云账号获取天气，每 15 分钟更新一次。"))
                     .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
                 if weather.source == .openMeteo {
@@ -42,14 +43,15 @@ struct WatchWeatherCard: View {
                 if let location = weather.location {
                     Label(location.name, systemImage: "mappin.circle.fill").font(PulseTheme.font(size: 12, weight: .medium))
                 }
-                PulseFlowLayout(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.text(weather.status)).font(PulseTheme.font(size: 12))
                         if let date = weather.lastDelivered {
                             HStack(spacing: 4) { Text(L10n.text("最近发送")); Text(date, style: .time) }
                                 .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
                         }
                     }
+                    Spacer(minLength: 8)
                     if weather.refreshing { ProgressView().controlSize(.small) }
                     Button(L10n.text("更新并发送")) { weather.refresh() }.disabled(!weather.available || weather.refreshing || preview)
                 }

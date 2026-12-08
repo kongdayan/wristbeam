@@ -317,6 +317,40 @@ final class GarminChinaCloud: ObservableObject {
         return try GarminHRV.night(response.0, expectedDay: day)
     }
 
+    func dailySummaries(days count: Int, skipping cachedDates: Set<String>, endingAt endDate: Date = Date()) async -> [(Date, [MetricSample])] {
+        guard isAuthenticated, !profileDisplayName.isEmpty else { return [] }
+        let generation = authenticationGeneration, requestRegion = region, profile = profileDisplayName
+        let today = Calendar.current.startOfDay(for: endDate)
+        let bounded = max(1, min(30, count))
+        var targets: [Date] = []
+        for offset in 0..<bounded {
+            guard let day = Calendar.current.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let key = GarminHealthMetrics.calendarDate(day)
+            if offset >= 2 && cachedDates.contains(key) { continue }
+            targets.append(day)
+        }
+        guard !targets.isEmpty else { return [] }
+        var fetched: [(Date, [MetricSample])] = []
+        let now = Date()
+        for day in targets {
+            guard !Task.isCancelled, generation == authenticationGeneration else { break }
+            let date = GarminHealthMetrics.calendarDate(day)
+            var components = URLComponents(string: requestRegion.apiBase)!
+            components.path = "/usersummary-service/usersummary/daily/\(profile)"
+            components.queryItems = [URLQueryItem(name: "calendarDate", value: date)]
+            do {
+                let response = try await authenticatedRequest(url: components.url!)
+                guard generation == authenticationGeneration else { break }
+                guard response.1.statusCode == 200 else { continue }
+                let samples = try GarminHealthMetrics.daily(response.0, targetDay: day, now: now)
+                if !samples.isEmpty { fetched.append((day, samples)) }
+            } catch {
+                if Task.isCancelled { break }
+            }
+        }
+        return fetched
+    }
+
     func dailySeries(deviceID: String, day: Date) async -> GarminSeriesRefresh {
         var result = GarminSeriesRefresh()
         guard isAuthenticated, !profileDisplayName.isEmpty else { result.detail = "登录\(region.title)后读取全天曲线"; return result }

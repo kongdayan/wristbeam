@@ -41,4 +41,34 @@ final class HealthMetricsTests: XCTestCase {
         XCTAssertTrue(try GarminHealthMetrics.solar(Data("{\"deviceSolarInput\":{\"solarDailyDataDTOs\":[]}}".utf8)).isEmpty)
         XCTAssertTrue(try GarminHealthMetrics.daily(Data("{\"calendarDate\":\"2000-01-01\",\"totalSteps\":42}".utf8)).isEmpty)
     }
+
+    func testDailySummaryHistoryMergesFiltersRangesAndPersistsRoundTrip() throws {
+        let today = Calendar.current.startOfDay(for: Date())
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let tenDaysAgo = Calendar.current.date(byAdding: .day, value: -10, to: today)!
+        let rhr = MetricKind(rawValue: "daily.restingHeartRate")!
+        let sleep = MetricKind(rawValue: "daily.sleepingSeconds")!
+        let payload: [String: Any] = ["calendarDate": GarminHealthMetrics.calendarDate(tenDaysAgo), "restingHeartRate": 51, "sleepingSeconds": 27000]
+        let historical = try GarminHealthMetrics.daily(JSONSerialization.data(withJSONObject: payload), targetDay: tenDaysAgo, now: today)
+        XCTAssertEqual(historical.first { $0.kind == rhr }?.value, 51)
+        XCTAssertEqual(historical.first { $0.kind == sleep }?.value, 7.5)
+
+        var report = DailySummaryReport()
+        report.merge(day: tenDaysAgo, samples: historical)
+        report.merge(day: yesterday, samples: [MetricSample(kind: rhr, value: 53, source: "test", timestamp: yesterday, origin: .cloud)])
+        report.merge(day: today, samples: [MetricSample(kind: rhr, value: 52, source: "test", timestamp: today, origin: .cloud)])
+
+        XCTAssertEqual(report.points(for: rhr, range: 7, endingAt: today).count, 2)
+        XCTAssertEqual(report.points(for: rhr, range: 28, endingAt: today).count, 3)
+        XCTAssertTrue(report.cachedPastDates(before: today).contains(GarminHealthMetrics.calendarDate(tenDaysAgo)))
+        XCTAssertFalse(report.cachedPastDates(before: today).contains(GarminHealthMetrics.calendarDate(today)))
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("daily-summary-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = DailySummaryStore(file: tempDir.appendingPathComponent("summary.json"))
+        store.save(report)
+        let loaded = try XCTUnwrap(store.load())
+        XCTAssertEqual(loaded.points(for: rhr, range: 28, endingAt: today).map(\.value), [51, 53, 52])
+    }
 }

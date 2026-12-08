@@ -100,12 +100,34 @@ struct MetricDetailView: View {
     @State private var anchor: Date? = nil
     @State private var overlayStress = true
     @State private var rowSelection: Date? = nil
+    @State private var multiDayRange = 28
     private var canonical: MetricKind { kind.timelineKind ?? kind }
     private var series: MetricDaySeries? { model.series(for: kind, day: model.detailDay) }
     private var stress: MetricDaySeries? { canonical == .bodyBattery && overlayStress ? model.series(for: .stress, day: model.detailDay) : nil }
     private var selected: MetricSeriesPoint? {
         guard let selectedTime else { return nil }
         return series?.reading(at: selectedTime)
+    }
+    private var isBluetoothOnlyLive: Bool {
+        ["hrv", "trainingReadiness", "calories", "intensityMinutes", "activeTime"].contains(kind.rawValue)
+    }
+    private var showIntradayChart: Bool {
+        guard kind.timelineKind != nil else { return false }
+        if isBluetoothOnlyLive { return !(series?.values.isEmpty ?? true) }
+        return true
+    }
+    private var multiDayKind: MetricKind? {
+        if kind.rawValue == "bodyBattery" { return MetricKind(rawValue: "daily.bodyBatteryHighestValue") }
+        if kind.rawValue == "stress" { return MetricKind(rawValue: "daily.averageStressLevel") }
+        if kind.rawValue == "heartRate" { return MetricKind(rawValue: "daily.restingHeartRate") }
+        if kind.rawValue == "spo2" { return MetricKind(rawValue: "daily.averageSpo2") }
+        if kind.rawValue == "respiration" { return MetricKind(rawValue: "daily.avgWakingRespirationValue") }
+        if kind.definition.dailyKey != nil || kind.rawValue == "intensityMinutes" { return kind }
+        return nil
+    }
+    private var multiDayPoints: [DailyMetricPoint] {
+        guard let target = multiDayKind else { return [] }
+        return model.dailySummaryReport?.points(for: target, range: multiDayRange, endingAt: model.now) ?? []
     }
     private var domain: ClosedRange<Date> {
         let start = Calendar.current.startOfDay(for: model.detailDay)
@@ -117,36 +139,45 @@ struct MetricDetailView: View {
         return lower...lower.addingTimeInterval(seconds)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
             HStack {
                 PulseBackButton(title: "返回健康看板") { model.goBack() }
                 Spacer()
-                Button(L10n.text("刷新记录")) { Task { await model.refreshSeries(day: model.detailDay, force: true) } }
-                    .buttonStyle(PulseButtonStyle()).disabled(!model.cloud.isAuthenticated || model.loadingSeriesDays.contains(GarminHealthMetrics.calendarDate(model.detailDay)))
+                Button(L10n.text("刷新记录")) {
+                    Task {
+                        await model.refreshSeries(day: model.detailDay, force: true)
+                        if multiDayKind != nil { await model.loadDailySummaries(days: multiDayRange, force: true) }
+                    }
+                }
+                .buttonStyle(PulseButtonStyle())
+                .disabled(model.preview || !model.cloud.isAuthenticated || model.loadingSeriesDays.contains(GarminHealthMetrics.calendarDate(model.detailDay)) || model.dailySummaryLoading)
             }.font(PulseTheme.font(size: 11))
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack { MetricIcon(kind: kind, size: 28); Text(L10n.text(kind.title)) }.font(PulseTheme.font(size: 25, weight: .semibold)).foregroundStyle(PulseTheme.color(canonical))
-                    Text(L10n.text(kind.timelineKind == nil ? "当日汇总" : "\(canonical.title) · 按实际时间查看全天记录")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) { MetricIcon(kind: kind, size: 26); Text(L10n.text(kind.title)) }
+                        .font(PulseTheme.font(size: 24, weight: .semibold)).foregroundStyle(PulseTheme.color(canonical))
+                    Text(L10n.text(showIntradayChart ? "\(canonical.title) · 按实际时间查看全天记录" : multiDayKind != nil ? "每日统计与多日变化趋势" : "手表蓝牙实时采样指标"))
+                        .font(PulseTheme.font(size: 11.5)).foregroundStyle(PulseTheme.secondary)
                 }
                 Spacer()
                 if Calendar.current.isDateInToday(model.detailDay) {
                     VStack(alignment: .trailing, spacing: 3) {
-                        Text(L10n.text(model.display(kind))).font(PulseTheme.font(size: 28, weight: .medium, design: .rounded)).monospacedDigit()
-                        Text(L10n.text("\(kind.unit) · \(kind.group == .daily ? "今日汇总" : "最近读数")")).font(PulseTheme.font(size: 9)).foregroundStyle(PulseTheme.secondary)
+                        Text(L10n.text(model.display(kind))).font(PulseTheme.font(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text(L10n.text("\(kind.unit) · \(kind.group == .daily ? "今日汇总" : "最近读数")")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
                     }
                 }
             }
-            PulseFlowLayout(spacing: 10) {
-                Button { changeDay(-1) } label: { Image(systemName: "chevron.left").font(PulseTheme.font(size: 16, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).help(L10n.text("前一天")).accessibilityLabel(L10n.text("前一天"))
-                DatePicker(L10n.text("日期"), selection: $model.detailDay, in: ...Date(), displayedComponents: .date).labelsHidden().datePickerStyle(.field)
-                Button { changeDay(1) } label: { Image(systemName: "chevron.right").font(PulseTheme.font(size: 16, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).disabled(Calendar.current.isDateInToday(model.detailDay)).help(L10n.text("后一天")).accessibilityLabel(L10n.text("后一天"))
-                Button(L10n.text("今天")) { model.detailDay = Date() }.buttonStyle(PulseButtonStyle()).foregroundStyle(PulseTheme.mint)
-                if kind.timelineKind != nil {
-                    Picker(L10n.text("时间范围"), selection: $window) { ForEach(ChartWindow.allCases, id: \.self) { Text(L10n.text($0.rawValue)).tag($0) } }.pickerStyle(.segmented).frame(width: 240)
-                }
-            }.controlSize(.regular)
-            if kind.timelineKind != nil {
+            if showIntradayChart {
+                PulseFlowLayout(spacing: 10) {
+                    Button { changeDay(-1) } label: { Image(systemName: "chevron.left").font(PulseTheme.font(size: 14, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).help(L10n.text("前一天")).accessibilityLabel(L10n.text("前一天"))
+                    DatePicker(L10n.text("日期"), selection: $model.detailDay, in: ...Date(), displayedComponents: .date).labelsHidden().datePickerStyle(.field)
+                    Button { changeDay(1) } label: { Image(systemName: "chevron.right").font(PulseTheme.font(size: 14, weight: .semibold)).frame(width: 28, height: 28) }.buttonStyle(PulseButtonStyle()).disabled(Calendar.current.isDateInToday(model.detailDay)).help(L10n.text("后一天")).accessibilityLabel(L10n.text("后一天"))
+                    Button(L10n.text("今天")) { model.detailDay = Date() }.buttonStyle(PulseButtonStyle()).foregroundStyle(PulseTheme.mint)
+                    Picker(L10n.text("时间范围"), selection: $window) { ForEach(ChartWindow.allCases, id: \.self) { Text(L10n.text($0.rawValue)).tag($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                }.controlSize(.regular)
+            }
+            todayBreakdownBar
+            if showIntradayChart {
                 PulseCard {
                     VStack(alignment: .leading, spacing: 14) {
                         chartReading
@@ -176,11 +207,31 @@ struct MetricDetailView: View {
                         Text(L10n.text("点击一条记录，将在图表中定位到对应时间。")).font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
                     }.font(PulseTheme.font(size: 12))
                 }
-            } else {
+            }
+            if let target = multiDayKind {
+                MultiDayMetricTrendCard(
+                    kind: target,
+                    points: multiDayPoints,
+                    goal: multiDayGoal(for: target),
+                    range: $multiDayRange,
+                    loading: model.dailySummaryLoading,
+                    cloudEnabled: model.cloudSyncEnabled && model.cloud.isAuthenticated,
+                    preview: model.preview
+                )
+                if !showIntradayChart, let trend = kind.relatedTrend,
+                   model.availableMetricKinds.contains(trend) || model.series(for: trend, day: model.detailDay) != nil {
+                    Button(L10n.format("查看{0}全天趋势", trend.title)) { model.detailMetric = trend }.buttonStyle(PulseButtonStyle())
+                }
+            } else if !showIntradayChart {
                 PulseCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(L10n.text("这是一项统计值，没有对应的小时级时间曲线。")).font(PulseTheme.font(size: 13))
-                        Text(L10n.text(Calendar.current.isDateInToday(model.detailDay) ? model.detail(kind) : "当前版本仅显示此项的今日汇总；全天趋势支持切换历史日期。")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(L10n.text(isBluetoothOnlyLive ? "仅蓝牙实时采样" : "暂无多日趋势数据"), systemImage: isBluetoothOnlyLive ? "dot.radiowaves.left.and.right" : "chart.xyaxis.line")
+                            .font(PulseTheme.font(size: 14, weight: .semibold))
+                        Text(L10n.text(isBluetoothOnlyLive ? "该指标仅在手表蓝牙连接 Mac 期间实时记录，云端不提供分时曲线。" : model.detail(kind)))
+                            .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                        if isBluetoothOnlyLive && !model.bluetooth.isConnected {
+                            Button(L10n.text("连接手表")) { model.openSettings(.watch) }.buttonStyle(PulseButtonStyle(prominent: true))
+                        }
                         if let trend = kind.relatedTrend, model.availableMetricKinds.contains(trend) || model.series(for: trend, day: model.detailDay) != nil {
                             Button(L10n.format("查看{0}全天趋势", trend.title)) { model.detailMetric = trend }.buttonStyle(PulseButtonStyle())
                         }
@@ -188,10 +239,87 @@ struct MetricDetailView: View {
                 }
             }
         }
+        .task(id: "\(kind.rawValue):\(multiDayRange)") {
+            if multiDayKind != nil { await model.loadDailySummaries(days: multiDayRange) }
+        }
         .onChange(of: model.detailDay) { date in selectedTime = nil; anchor = nil; rowSelection = nil; Task { await model.refreshSeries(day: date) } }
         .onChange(of: window) { _ in anchor = selected?.timestamp ?? selectedTime ?? series?.latest?.timestamp }
         .onChange(of: rowSelection) { date in if let date { selectedTime = date; anchor = date } }
         .onChange(of: kind) { _ in selectedTime = nil; anchor = nil; rowSelection = nil }
+    }
+
+    private func multiDayGoal(for target: MetricKind) -> Double? {
+        switch target.rawValue {
+        case "steps": return model.metrics[MetricKind(rawValue: "daily.dailyStepGoal")!]?.value
+        case "floors": return model.metrics[MetricKind(rawValue: "daily.userFloorsAscendedGoal")!]?.value
+        case "intensityMinutes": return model.metrics[MetricKind(rawValue: "daily.intensityMinutesGoal")!]?.value
+        case "daily.sleepingSeconds": return 8.0
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private var todayBreakdownBar: some View {
+        if kind == .bodyBattery || kind.rawValue.hasPrefix("daily.bodyBattery"),
+           let charged = model.metrics[MetricKind(rawValue: "daily.bodyBatteryChargedValue")!]?.value,
+           let drained = model.metrics[MetricKind(rawValue: "daily.bodyBatteryDrainedValue")!]?.value {
+            let net = Int((charged - drained).rounded())
+            PulseCard(padding: 14) {
+                HStack(spacing: 16) {
+                    Label(L10n.format("恢复 +{0}", String(Int(charged.rounded()))), systemImage: "arrow.up.right.circle.fill")
+                        .foregroundStyle(PulseTheme.mint)
+                    Label(L10n.format("消耗 -{0}", String(Int(drained.rounded()))), systemImage: "arrow.down.right.circle.fill")
+                        .foregroundStyle(PulseTheme.warning)
+                    Spacer()
+                    Text(L10n.format("净变化 {0}", net >= 0 ? "+\(net)" : "\(net)"))
+                        .foregroundStyle(net >= 0 ? PulseTheme.mint : PulseTheme.warning)
+                }
+                .font(PulseTheme.font(size: 12.5, weight: .semibold)).monospacedDigit()
+            }
+        } else if kind.rawValue == "calories" || kind.rawValue == "daily.activeKilocalories" || kind.rawValue == "daily.bmrKilocalories",
+                  let active = model.metrics[MetricKind(rawValue: "daily.activeKilocalories")!]?.value,
+                  let bmr = model.metrics[MetricKind(rawValue: "daily.bmrKilocalories")!]?.value, active + bmr > 0 {
+            let total = active + bmr
+            PulseCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L10n.text("今日热量构成")).font(PulseTheme.font(size: 12, weight: .semibold))
+                        Spacer()
+                        Text("\(Int(bmr.rounded())) + \(Int(active.rounded())) \(L10n.text("千卡"))")
+                            .font(PulseTheme.font(size: 11.5)).monospacedDigit().foregroundStyle(PulseTheme.secondary)
+                    }
+                    GeometryReader { geo in
+                        HStack(spacing: 2) {
+                            RoundedRectangle(cornerRadius: 3).fill(PulseTheme.mint.opacity(0.45)).frame(width: max(4, geo.size.width * bmr / total))
+                            RoundedRectangle(cornerRadius: 3).fill(Color.orange).frame(maxWidth: .infinity)
+                        }
+                    }.frame(height: 8)
+                    HStack(spacing: 14) {
+                        Label(L10n.format("静息热量 {0}%", String(Int((bmr / total * 100).rounded()))), systemImage: "circle.fill").foregroundStyle(PulseTheme.mint.opacity(0.7))
+                        Label(L10n.format("活动热量 {0}%", String(Int((active / total * 100).rounded()))), systemImage: "circle.fill").foregroundStyle(Color.orange)
+                    }.font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
+                }
+            }
+        } else if kind == .steps,
+                  let current = model.metrics[.steps]?.value,
+                  let goal = model.metrics[MetricKind(rawValue: "daily.dailyStepGoal")!]?.value, goal > 0 {
+            let ratio = min(1, max(0, current / goal))
+            PulseCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L10n.text("今日步数目标")).font(PulseTheme.font(size: 12, weight: .semibold))
+                        Spacer()
+                        Text("\(Int(current.rounded()).formatted()) / \(Int(goal.rounded()).formatted()) · \(Int((current / goal * 100).rounded()))%")
+                            .font(PulseTheme.font(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(PulseTheme.mint)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.08))
+                            Capsule().fill(PulseTheme.mint).frame(width: max(4, geo.size.width * ratio))
+                        }
+                    }.frame(height: 7)
+                }
+            }
+        }
     }
     private var chartReading: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -231,11 +359,13 @@ struct MetricDetailView: View {
         }
     }
     private func stat(_ title: String, _ value: String, _ unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(L10n.text(title)).font(PulseTheme.font(size: 9)).foregroundStyle(PulseTheme.secondary)
-            Text(L10n.text(value)).font(PulseTheme.font(size: 21, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(L10n.text(unit)).font(PulseTheme.font(size: 8)).foregroundStyle(PulseTheme.secondary)
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(PulseTheme.surface).clipShape(RoundedRectangle(cornerRadius: 12))
+        PulseCard(padding: 13) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L10n.text(title)).font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
+                Text(L10n.text(value)).font(PulseTheme.font(size: 21, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(L10n.text(unit)).font(PulseTheme.font(size: 9.5)).foregroundStyle(PulseTheme.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
     private func changeDay(_ amount: Int) { if let date = Calendar.current.date(byAdding: .day, value: amount, to: model.detailDay) { model.detailDay = min(date, Date()) } }
     private func formatted(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(canonical.definition.decimals))) }
@@ -386,5 +516,154 @@ private struct MetricChartCursor: View {
         guard plotFrame.contains(location), let date: Date = proxy.value(atX: location.x - plotFrame.minX) else { return }
         ChartRenderDiagnostics.cursorEvents += 1
         selectedTime = min(domain.upperBound, max(domain.lowerBound, date))
+    }
+}
+
+private struct MultiDayMetricTrendCard: View {
+    let kind: MetricKind
+    let points: [DailyMetricPoint]
+    let goal: Double?
+    @Binding var range: Int
+    let loading: Bool
+    let cloudEnabled: Bool
+    let preview: Bool
+    @State private var hoveredDay: Date?
+
+    private var accent: Color { PulseTheme.color(kind) }
+    private var useLineStyle: Bool {
+        let key = kind.rawValue.lowercased()
+        return key.contains("heartrate") || key.contains("spo2") || key.contains("respiration") || key.contains("stress")
+    }
+    private var hoveredPoint: DailyMetricPoint? {
+        guard let hoveredDay else { return nil }
+        return points.min(by: { abs($0.day.timeIntervalSince(hoveredDay)) < abs($1.day.timeIntervalSince(hoveredDay)) })
+    }
+    private var values: [Double] { points.map(\.value) }
+    private var mean: Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
+    private var yDomain: ClosedRange<Double> {
+        let low = values.min() ?? 0
+        let high = max(values.max() ?? 1, goal ?? 0)
+        if !useLineStyle { return 0...max(1, high * 1.12) }
+        let pad = max(1, (high - low) * 0.18)
+        return max(0, low - pad)...max(low + 2, high + pad)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PulseCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L10n.format("{0} · 多日趋势", kind.title))
+                                .font(PulseTheme.font(size: 15, weight: .semibold))
+                            if let hovered = hoveredPoint {
+                                Text("\(hovered.day.formatted(.dateTime.month().day().locale(L10n.locale))) · \(formatValue(hovered.value)) \(kind.unit)")
+                                    .font(PulseTheme.font(size: 11.5, weight: .semibold)).foregroundStyle(accent).monospacedDigit()
+                            } else {
+                                Text(L10n.text(loading ? "正在读取多日记录…" : "移动指针查看每日数值"))
+                                    .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if loading { ProgressView().controlSize(.small) }
+                        Picker(L10n.text("时间范围"), selection: $range) {
+                            Text(L10n.text("7 天")).tag(7)
+                            Text(L10n.text("28 天")).tag(28)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 148)
+                    }
+                    if points.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "chart.bar.xaxis").font(.title3).foregroundStyle(PulseTheme.secondary)
+                            Text(L10n.text(loading ? "正在加载多日汇总…" : (!cloudEnabled && !preview ? "登录设备账号后可读取多日历史趋势" : "该时间范围内暂无多日记录")))
+                                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 150)
+                    } else {
+                        Chart {
+                            if let goal, goal > 0 {
+                                RuleMark(y: .value("目标", goal))
+                                    .foregroundStyle(PulseTheme.mint.opacity(0.45))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                            }
+                            ForEach(points) { point in
+                                if useLineStyle {
+                                    AreaMark(
+                                        x: .value("日期", point.day, unit: .day),
+                                        yStart: .value("底", yDomain.lowerBound),
+                                        yEnd: .value("数值", point.value)
+                                    )
+                                    .foregroundStyle(LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.01)], startPoint: .top, endPoint: .bottom))
+                                    LineMark(x: .value("日期", point.day, unit: .day), y: .value("数值", point.value))
+                                        .foregroundStyle(accent)
+                                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                                    PointMark(x: .value("日期", point.day, unit: .day), y: .value("数值", point.value))
+                                        .foregroundStyle(accent)
+                                        .symbolSize(hoveredPoint?.id == point.id ? 48 : 22)
+                                } else {
+                                    let metGoal = goal.map { point.value >= $0 } ?? true
+                                    BarMark(x: .value("日期", point.day, unit: .day), y: .value("数值", point.value))
+                                        .foregroundStyle(hoveredPoint?.id == point.id ? accent : metGoal ? accent.opacity(0.82) : accent.opacity(0.38))
+                                        .cornerRadius(4)
+                                }
+                            }
+                            if let hovered = hoveredPoint {
+                                RuleMark(x: .value("日期", hovered.day, unit: .day))
+                                    .foregroundStyle(Color.primary.opacity(0.35))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            }
+                        }
+                        .chartYScale(domain: yDomain)
+                        .chartYAxis {
+                            AxisMarks(position: .leading) { _ in
+                                AxisGridLine().foregroundStyle(Color.primary.opacity(0.07))
+                                AxisValueLabel().foregroundStyle(PulseTheme.secondary)
+                            }
+                        }
+                        .chartXAxis {
+                            AxisMarks { _ in
+                                AxisGridLine().foregroundStyle(Color.primary.opacity(0.05))
+                                AxisValueLabel().foregroundStyle(PulseTheme.secondary)
+                            }
+                        }
+                        .frame(height: 205)
+                        .chartOverlay { proxy in
+                            GeometryReader { geo in
+                                Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+                                    switch phase {
+                                    case .active(let loc):
+                                        let frame = geo[proxy.plotAreaFrame]
+                                        hoveredDay = frame.contains(loc) ? proxy.value(atX: loc.x - frame.minX, as: Date.self) : nil
+                                    case .ended: hoveredDay = nil
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !points.isEmpty {
+                HStack(spacing: 10) {
+                    summaryCard("最新", value: points.last.map { formatValue($0.value) } ?? "—")
+                    summaryCard("区间均值", value: mean.map { formatValue($0) } ?? "—")
+                    summaryCard("最高", value: values.max().map { formatValue($0) } ?? "—")
+                    summaryCard("最低", value: values.min().map { formatValue($0) } ?? "—")
+                }
+            }
+        }
+    }
+
+    private func summaryCard(_ title: String, value: String) -> some View {
+        PulseCard(padding: 13) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L10n.text(title)).font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
+                Text(value).font(PulseTheme.font(size: 20, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(kind.unit).font(PulseTheme.font(size: 9.5)).foregroundStyle(PulseTheme.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func formatValue(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(kind.definition.decimals)))
     }
 }

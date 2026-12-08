@@ -50,7 +50,7 @@ struct BackgroundConnectionGuide: View {
                 Toggle("", isOn: $bluetooth.connectsOnLaunch).labelsHidden()
                     .disabled(bluetooth.access != .allowed || !bluetooth.hasSavedWatch)
             }
-            PreferenceLine(title: "连接后断线自动重连", note: "只恢复本次主动建立的连接。手动断开后停止重连；关闭主窗口仍在菜单栏运行，退出应用或 Mac 休眠会暂停同步。") {
+            PreferenceLine(title: "连接后断线自动重连", note: "只恢复本次主动建立的连接。手动断开后停止重连；关闭主窗口仍在菜单栏运行，退出应用或 Mac 休眠会暂停同步。", showDivider: false) {
                 Toggle("", isOn: $bluetooth.autoReconnect).labelsHidden()
             }
         }.toggleStyle(.switch)
@@ -59,34 +59,66 @@ struct BackgroundConnectionGuide: View {
 
 struct FirstConnectionGuide: View {
     @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     var body: some View {
         PulseCard {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(L10n.text("从你想看的数据开始")).font(PulseTheme.font(size: 18, weight: .semibold))
-                Text(L10n.text("连接手表看实时读数，连接设备账号看历史记录。任选一种，也可以一起使用。"))
-                    .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles")
+                        .font(PulseTheme.font(size: 18, weight: .semibold))
+                        .foregroundStyle(PulseTheme.mint)
+                        .frame(width: 36, height: 36)
+                        .background(PulseTheme.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L10n.text("从你想看的数据开始")).font(PulseTheme.font(size: 18, weight: .semibold))
+                        Text(L10n.text("连接手表看实时读数，连接设备账号看历史记录。任选一种，也可以一起使用。"))
+                            .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { watchPath; cloudPath }
-                    VStack(alignment: .leading, spacing: 16) { watchPath; cloudPath }
+                    HStack(alignment: .top, spacing: 14) { watchPath; cloudPath }
+                    VStack(alignment: .leading, spacing: 14) { watchPath; cloudPath }
                 }
             }
         }
     }
     private var watchPath: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(L10n.text("实时读数"), systemImage: "applewatch").font(PulseTheme.font(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "applewatch")
+                    .font(PulseTheme.font(size: 15, weight: .semibold))
+                    .foregroundStyle(PulseTheme.mint)
+                Text(L10n.text("实时读数")).font(PulseTheme.font(size: 14, weight: .semibold))
+            }
             Text(L10n.text("通过蓝牙接收数据，无需云账号。"))
                 .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(L10n.text("连接手表")) { model.openSettings(.watch) }.buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 4)
+            Button(L10n.text("连接手表")) { model.openSettings(.watch) }
+                .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(PulseTheme.mint.opacity(colorScheme == .dark ? 0.08 : 0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PulseTheme.mint.opacity(0.28), lineWidth: 1).allowsHitTesting(false))
     }
     private var cloudPath: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(L10n.text("历史与运动"), systemImage: "cloud").font(PulseTheme.font(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "cloud")
+                    .font(PulseTheme.font(size: 15, weight: .semibold))
+                    .foregroundStyle(PulseTheme.secondary)
+                Text(L10n.text("历史与运动")).font(PulseTheme.font(size: 14, weight: .semibold))
+            }
             Text(L10n.text("读取云端健康和运动，下载后可离线查看。"))
                 .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(L10n.text("连接设备账号")) { model.openSettings(.account) }.buttonStyle(PulseButtonStyle())
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 4)
+            Button(L10n.text("连接设备账号")) { model.openSettings(.account) }
+                .buttonStyle(PulseButtonStyle())
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PulseTheme.separator.opacity(0.75), lineWidth: 1).allowsHitTesting(false))
     }
 }
 
@@ -106,7 +138,7 @@ struct SyncSetupGuide: View {
                         Toggle("", isOn: $model.autoUpload).labelsHidden().disabled(!model.cloud.isAuthenticated)
                     }
                 }
-                PreferenceLine(title: "检查新文件的间隔") {
+                PreferenceLine(title: "检查新文件的间隔", showDivider: false) {
                     PulseMenuPicker("检查新文件的间隔", selection: $model.syncInterval,
                         choices: [.init(L10n.text("5 分钟"), 5), .init(L10n.text("15 分钟"), 15), .init(L10n.text("30 分钟"), 30)])
                         .disabled(!model.autoSync)

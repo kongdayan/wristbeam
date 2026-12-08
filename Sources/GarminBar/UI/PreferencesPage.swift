@@ -15,12 +15,12 @@ struct PreferencesPage: View {
             case .about: about
             default: general
             }
-        }.frame(maxWidth:780,alignment:.leading).controlSize(.regular)
+        }.frame(maxWidth: PulseLayout.contentMaximumWidth, alignment: .leading).controlSize(.regular)
     }
     private var general: some View {
-        VStack(spacing:23) {
+        VStack(spacing: PulseLayout.sectionGap) {
             PreferenceBlock(title:"语言与地区") {
-                PreferenceLine(title:"语言 / Language") {
+                PreferenceLine(title:"语言 / Language", showDivider: false) {
                     PulseMenuPicker("语言 / Language", selection: $model.language, choices: PulseLanguage.allCases.map { .init(L10n.text($0.title), $0) })
                 }
             }
@@ -28,7 +28,7 @@ struct PreferencesPage: View {
                 PreferenceLine(title:"启动时连接已配对手表",note:"默认关闭。完成授权和首次配对后，可主动开启；以后启动只恢复已保存的手表，不会弹出首次授权。") {
                     Toggle("",isOn:$bluetooth.connectsOnLaunch).labelsHidden().toggleStyle(.switch).disabled(model.preview || model.bluetooth.access != .allowed || !model.bluetooth.hasSavedWatch)
                 }
-                PreferenceLine(title:"连接后断线自动重连",note:"只恢复本次主动建立的连接。") {
+                PreferenceLine(title:"连接后断线自动重连",note:"只恢复本次主动建立的连接。", showDivider: false) {
                     Toggle("",isOn:$bluetooth.autoReconnect).labelsHidden().toggleStyle(.switch)
                 }
             }
@@ -36,17 +36,17 @@ struct PreferencesPage: View {
                 PreferenceLine(title:"同步设置",note:"在同步记录中管理自动上传、同步间隔与原始文件；在设备中管理配对和云账号。") {
                     Button(L10n.text("同步记录")) { model.openSettings(.sync) }
                 }
-                PreferenceLine(title:"设备账号") { Button(L10n.text("设备账号")) { model.openSettings(.account) } }
+                PreferenceLine(title:"设备账号", showDivider: false) { Button(L10n.text("设备账号")) { model.openSettings(.account) } }
             }
         }
     }
     private var appearance: some View {
-        VStack(spacing:23) {
+        VStack(spacing: PulseLayout.sectionGap) {
             PreferenceBlock(title:"外观与阅读") {
                 PreferenceLine(title:"颜色模式") {
                     PulseMenuPicker("颜色模式", selection: $model.appearance, choices: PulseAppearance.allCases.map { .init(L10n.text($0.title), $0) })
                 }
-                PreferenceLine(title:"字体大小") {
+                PreferenceLine(title:"字体大小", showDivider: false) {
                     HStack(spacing: 12) {
                         Slider(value:$model.fontScale,in:1...1.6,step:0.05)
                             .accessibilityLabel(L10n.text("字体大小"))
@@ -63,14 +63,14 @@ struct PreferencesPage: View {
                 PreferenceLine(title:"浮窗尺寸") {
                     PulseMenuPicker("浮窗尺寸", selection: $model.floatingSize, choices: PulsePanelSize.allCases.map { .init(L10n.text($0.title), $0) })
                 }
-                PreferenceLine(title:"指标选择",note:"点击图标切换指标，横向滚动查看更多。") { Button(L10n.text("选择指标")) { model.openSettings(.metricSelection) } }
+                PreferenceLine(title:"指标选择",note:"点击图标切换指标，横向滚动查看更多。", showDivider: false) { Button(L10n.text("选择指标")) { model.openSettings(.metricSelection) } }
             }
             PreferenceBlock(title:"健康看板") {
                 PreferenceLine(title:"按类别分组") { Toggle("",isOn:$model.dashboardGrouped).labelsHidden().toggleStyle(.switch) }
                 PreferenceLine(title:"看板每行") {
                     PulseMenuPicker("看板每行", selection: $model.dashboardColumns, choices: [.init(L10n.text("自动适应"), 0)] + (1...4).map { .init(L10n.text("\($0) 张"), $0) })
                 }
-                PreferenceLine(title:"卡片尺寸") { PulseMenuPicker("卡片尺寸", selection: $model.cardSize, choices: PulseCardSize.allCases.map { .init(L10n.text($0.title), $0) }) }
+                PreferenceLine(title:"卡片尺寸", showDivider: false) { PulseMenuPicker("卡片尺寸", selection: $model.cardSize, choices: PulseCardSize.allCases.map { .init(L10n.text($0.title), $0) }) }
             }
         }
     }
@@ -78,11 +78,11 @@ struct PreferencesPage: View {
         PreferenceBlock(title:"指标刷新") {
             PreferenceLine(title:"自动刷新云端指标与全天曲线",note:"按设定间隔刷新，文件同步完成后立即更新。") { Toggle("",isOn:$model.autoRefreshMetrics).labelsHidden().toggleStyle(.switch) }
             PreferenceLine(title:"指标刷新间隔") { PulseMenuPicker("指标刷新间隔", selection: $model.metricRefreshInterval, choices: [.init(L10n.text("1 分钟"), 1), .init(L10n.text("5 分钟"), 5), .init(L10n.text("15 分钟"), 15)]).disabled(!model.autoRefreshMetrics) }
-            PreferenceLine(title:"刷新同步指标") { Button(L10n.text("立即刷新指标与曲线")) { model.refreshMetricsNow() }.disabled(model.preview || !model.cloud.isAuthenticated || model.isRefreshingHealth) }
+            PreferenceLine(title:"刷新同步指标", showDivider: false) { Button(L10n.text("立即刷新指标与曲线")) { model.refreshMetricsNow() }.disabled(model.preview || !model.cloud.isAuthenticated || model.isRefreshingHealth) }
         }
     }
     private var about: some View {
-        VStack(spacing:23) {
+        VStack(spacing: PulseLayout.sectionGap) {
             VStack(spacing:10) {
                 Image(systemName:"waveform.path.ecg").font(.system(size:48)).foregroundStyle(PulseTheme.mint)
                 Text(L10n.text("腕映")).font(PulseTheme.font(size:24,weight:.semibold))
@@ -93,7 +93,7 @@ struct PreferencesPage: View {
                 PreferenceLine(title:"源代码") { Link("GitHub ↗",destination:URL(string:"https://github.com/kongdayan/wristbeam")!) }
                 PreferenceLine(title:"提交反馈 ↗") { Link(L10n.text("提交反馈 ↗"),destination:URL(string:"https://github.com/kongdayan/wristbeam/issues")!) }
                 PreferenceLine(title:"开源许可") { Link("MIT License ↗",destination:URL(string:"https://github.com/kongdayan/wristbeam/blob/main/LICENSE")!) }
-                PreferenceLine(title:"软件更新") { Button(L10n.text("检查更新")) { model.openSettings(.updates) } }
+                PreferenceLine(title:"软件更新", showDivider: false) { Button(L10n.text("检查更新")) { model.openSettings(.updates) } }
             }
         }
     }
