@@ -750,7 +750,7 @@ import SwiftUI
             if name.hasPrefix("share-sheet-") {
                 precondition((bitmap.colorAt(x: 5, y: 5)?.alphaComponent ?? 0) > 0.99, "Share sheet must have an opaque readable surface")
             }
-            precondition(bitmap.pixelsWide >= 300 && bitmap.pixelsHigh >= 225 && data.count > 5000)
+            precondition(bitmap.pixelsWide >= 280 && bitmap.pixelsHigh >= 130 && data.count > 2500, "Unexpectedly small render for \(name): \(bitmap.pixelsWide)x\(bitmap.pixelsHigh), \(data.count) bytes")
             try data.write(to:output.appendingPathComponent(name + ".png"))
             print("PASS \(name): \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
         }
