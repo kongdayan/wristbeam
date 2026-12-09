@@ -598,106 +598,247 @@ struct AccountPage: View {
 struct MetricSelectionPage: View {
     @ObservedObject var model: AppModel
     @State private var search = ""
-    @State private var expanded: Set<MetricCategory> = [.heart, .body, .movement, .solar]
-    private var matching: [MetricKind] {
-        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.category.title.localizedCaseInsensitiveContains(search)) }
+    @FocusState private var searchFocused: Bool
+    private var destination: MetricDestination { model.selectionDestination }
+    private var available: [MetricKind] {
+        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) }
     }
-    private var columnWidth: CGFloat { 82 * min(1.2, model.fontScale) }
+    private var matching: [MetricKind] {
+        available.filter {
+            search.isEmpty
+                || $0.title.localizedCaseInsensitiveContains(search)
+                || $0.category.title.localizedCaseInsensitiveContains(search)
+        }
+    }
+    private var selectedForActive: [MetricKind] {
+        let current = model.selectedMetrics(for: destination)
+        return available.filter { current.contains($0) }
+    }
+    private var destinationOptions: [(MetricDestination, String)] {
+        MetricDestination.allCases.map { dest in
+            let count = available.filter { model.selectedMetrics(for: dest).contains($0) }.count
+            return (dest, "\(L10n.text(dest.title)) · \(count)")
+        }
+    }
     var body: some View {
-        VStack(spacing: 19) {
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(L10n.text("指标与显示位置")).font(PulseTheme.font(size: 16, weight: .semibold))
-                        Spacer()
-                        Button(L10n.text(expanded.count == MetricCategory.allCases.count ? "收起所有组" : "展开所有组")) { expanded = expanded.count == MetricCategory.allCases.count ? [] : Set(MetricCategory.allCases) }.buttonStyle(PulseButtonStyle())
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
+            destinationCard
+            catalogCard
+        }
+    }
+    private var destinationCard: some View {
+        PulseCard {
+            VStack(alignment: .leading, spacing: 14) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        PulseSegmentBar(options: destinationOptions, selection: $model.selectionDestination)
+                        Spacer(minLength: 8)
+                        bulkMenu
                     }
-                    Text(L10n.text("只列出手表已开放或账户已返回的指标。每行分别选择三个位置，选择会自动保存。")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                    TextField(L10n.text("搜索指标或分组"), text: $search).textFieldStyle(.roundedBorder)
-                    HStack(spacing: 0) {
-                        Text(L10n.text("指标")).font(PulseTheme.font(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(MetricDestination.allCases) { destination in
-                            VStack(spacing: 5) {
-                                Text(L10n.text(destination.title)).font(PulseTheme.font(size: 11, weight: .semibold)).lineLimit(1)
-                                Menu {
-                                    Button(L10n.text("全选")) { model.select(matching, enabled: true, destination: destination) }
-                                    Button(L10n.text("全取消")) { model.select(matching, enabled: false, destination: destination) }
-                                } label: { Text(L10n.text("已选 \(matching.filter { model.selectedMetrics(for: destination).contains($0) }.count)")) }
-                                .menuStyle(.borderlessButton).font(PulseTheme.font(size: 10)).fixedSize()
-                            }.frame(width: columnWidth)
-                        }
-                    }.padding(.vertical, 6)
-                    Divider()
-                    if matching.isEmpty {
-                        Text(L10n.text(search.isEmpty ? "连接手表或读取账户数据后，可用指标会出现在这里。" : "没有匹配的可用指标")).foregroundStyle(PulseTheme.secondary).padding(.vertical, 24)
+                    VStack(alignment: .leading, spacing: 10) {
+                        PulseSegmentBar(options: destinationOptions, selection: $model.selectionDestination)
+                        bulkMenu
                     }
-                    ForEach(MetricCategory.allCases.filter { category in matching.contains { $0.category == category } }) { category in
-                        let items = matching.filter { $0.category == category }
-                        let isExpanded = expanded.contains(category) || !search.isEmpty
-                        Button {
-                            if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: category.symbol).frame(width: 22).foregroundStyle(PulseTheme.mint)
-                                Text(L10n.text(category.title)).font(PulseTheme.font(size: 14, weight: .semibold))
-                                Spacer(minLength: 8)
-                                Text(L10n.text("\(items.count) 项")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                                Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(PulseTheme.font(size: 13, weight: .semibold)).frame(width: 25)
-                            }.padding(.vertical, 12).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                                .background(PulseTheme.mint.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 9))
-                        }.buttonStyle(PulseRowButtonStyle()).accessibilityLabel(L10n.text(category.title)).accessibilityValue(isExpanded ? L10n.text("已展开") : L10n.text("已收起"))
-                        if isExpanded {
-                            HStack(spacing: 0) {
-                                Text(L10n.text("整组选取")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                                ForEach(MetricDestination.allCases) { destination in
-                                    let selectedCount = items.filter { model.selectedMetrics(for: destination).contains($0) }.count
-                                    Button { model.select(items, enabled: selectedCount != items.count, destination: destination) } label: {
-                                        Image(systemName: selectedCount == 0 ? "square" : selectedCount == items.count ? "checkmark.square.fill" : "minus.square.fill")
-                                            .font(PulseTheme.font(size: 18)).foregroundStyle(selectedCount == 0 ? PulseTheme.secondary : PulseTheme.mint)
-                                            .frame(width: columnWidth, height: 40).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).help(L10n.format("{0}：整组全选 / 全取消", destination.title))
-                                    .accessibilityLabel(L10n.format("{0} · {1} · 整组选取", category.title, destination.title))
-                                    .accessibilityValue(L10n.text(selectedCount == 0 ? "未选择" : selectedCount == items.count ? "已选择" : "部分选择"))
-                                    .contextMenu {
-                                        Button(L10n.text("全选")) { model.select(items, enabled: true, destination: destination) }
-                                        Button(L10n.text("全取消")) { model.select(items, enabled: false, destination: destination) }
-                                    }
+                }
+                if destination == .menu {
+                    menuBarPreviewStrip
+                }
+                if selectedForActive.isEmpty {
+                    Text(L10n.text("尚未选择指标，点击下方卡片添加。"))
+                        .font(PulseTheme.font(size: 12))
+                        .foregroundStyle(PulseTheme.secondary)
+                } else {
+                    PulseFlowLayout(spacing: 6) {
+                        ForEach(selectedForActive) { kind in
+                            Button {
+                                model.select([kind], enabled: false, destination: destination)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    MetricIcon(kind: kind, size: 13)
+                                        .foregroundStyle(PulseTheme.color(kind))
+                                    Text(L10n.text(kind.title))
+                                        .font(PulseTheme.font(size: 11, weight: .medium))
+                                        .lineLimit(1)
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(PulseTheme.secondary)
                                 }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(PulseTheme.mint.opacity(0.08), in: Capsule())
+                                .overlay(Capsule().strokeBorder(PulseTheme.mint.opacity(0.28), lineWidth: 1))
                             }
-                            ForEach(items) { kind in
-                                HStack(spacing: 0) {
-                                    Button { model.select([kind], enabled: !model.dashboardMetrics.contains(kind), destination: .dashboard) } label: {
-                                        HStack(spacing: 9) {
-                                            MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)).frame(width: 22)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(L10n.text(kind.title)).font(PulseTheme.font(size: 12)).multilineTextAlignment(.leading)
-                                                Text(L10n.text("\(model.display(kind)) \(kind.unit)")).font(PulseTheme.font(size: 11, design: .monospaced)).foregroundStyle(PulseTheme.secondary)
-                                            }
-                                            Spacer(minLength: 4)
-                                        }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).help(L10n.text("点击名称切换健康看板；右侧分别选择显示位置"))
-                                    ForEach(MetricDestination.allCases) { destination in
-                                        Toggle(L10n.text(kind.title), isOn: Binding(get: { model.selectedMetrics(for: destination).contains(kind) }, set: { model.select([kind], enabled: $0, destination: destination) }))
-                                            .labelsHidden().toggleStyle(PulseSelectionToggleStyle()).frame(width: columnWidth)
-                                            .accessibilityLabel(L10n.text("\(kind.title) · \(destination.title)"))
-                                    }
-                                }
-                                Divider().opacity(0.45)
-                            }
-                            if category == .solar {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(L10n.text("日照估算阈值")).font(PulseTheme.font(size: 11))
-                                    PulseMenuPicker("日照估算阈值", selection: $model.sunlightThreshold,
-                                        choices: [1.0, 10, 20, 50, 100].map { .init(L10n.text("太阳能强度 ≥ \(Int($0))%"), $0) })
-                                }
-                                Text(L10n.text("日照时长按有效分钟记录估算；光照记录不能区分室内灯光与户外阳光。")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                            }
+                            .buttonStyle(.plain)
+                            .help(L10n.text("点击移除"))
                         }
                     }
                 }
             }
-
         }
+    }
+    private var bulkMenu: some View {
+        Menu {
+            Button(L10n.text("全选")) { model.select(matching, enabled: true, destination: destination) }
+            Button(L10n.text("全取消")) { model.select(matching, enabled: false, destination: destination) }
+        } label: {
+            Label(L10n.text("批量操作"), systemImage: "ellipsis.circle")
+                .font(PulseTheme.font(size: 12, weight: .medium))
+                .foregroundStyle(PulseTheme.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+    private var menuBarPreviewStrip: some View {
+        HStack(spacing: 12) {
+            Text(L10n.text("菜单栏预览"))
+                .font(PulseTheme.font(size: 11, weight: .medium))
+                .foregroundStyle(PulseTheme.secondary)
+            HStack(spacing: 10) {
+                if selectedForActive.isEmpty {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                } else {
+                    ForEach(Array(selectedForActive.prefix(5))) { kind in
+                        HStack(spacing: 3) {
+                            MetricIcon(kind: kind, size: 13)
+                                .foregroundStyle(.primary)
+                            Text(model.display(kind))
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    if selectedForActive.count > 5 {
+                        Text("+\(selectedForActive.count - 5)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(PulseTheme.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            Spacer(minLength: 0)
+        }
+    }
+    private var catalogCard: some View {
+        PulseCard {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(PulseTheme.secondary)
+                    TextField(L10n.text("搜索指标或分组"), text: $search)
+                        .textFieldStyle(.plain)
+                        .focused($searchFocused)
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(PulseTheme.secondary)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(searchFocused ? PulseTheme.mint.opacity(0.75) : PulseTheme.separator.opacity(0.65), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+
+                if matching.isEmpty {
+                    Text(L10n.text(search.isEmpty ? "连接手表或读取账户数据后，可用指标会出现在这里。" : "没有匹配的可用指标"))
+                        .font(PulseTheme.font(size: 12))
+                        .foregroundStyle(PulseTheme.secondary)
+                        .padding(.vertical, 20)
+                } else {
+                    let categories = MetricCategory.allCases.filter { cat in matching.contains { $0.category == cat } }
+                    ForEach(categories) { category in
+                        let items = matching.filter { $0.category == category }
+                        let selectedCount = items.filter { model.selectedMetrics(for: destination).contains($0) }.count
+                        let allSelected = selectedCount == items.count
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: category.symbol)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(PulseTheme.mint)
+                                Text(L10n.text(category.title))
+                                    .font(PulseTheme.font(size: 13, weight: .semibold))
+                                Text("\(selectedCount)/\(items.count)")
+                                    .font(PulseTheme.font(size: 11, design: .monospaced))
+                                    .foregroundStyle(PulseTheme.secondary)
+                                Spacer()
+                                Button(L10n.text(allSelected ? "全取消" : "全选")) {
+                                    model.select(items, enabled: !allSelected, destination: destination)
+                                }
+                                .buttonStyle(.plain)
+                                .font(PulseTheme.font(size: 11, weight: .medium))
+                                .foregroundStyle(PulseTheme.mint)
+                            }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 360), spacing: 10)], spacing: 10) {
+                                ForEach(items) { kind in
+                                    metricTile(kind)
+                                }
+                            }
+                            if category == .solar {
+                                HStack(spacing: 12) {
+                                    Text(L10n.text("日照估算阈值"))
+                                        .font(PulseTheme.font(size: 12, weight: .medium))
+                                    PulseMenuPicker("日照估算阈值", selection: $model.sunlightThreshold,
+                                        choices: [1.0, 10, 20, 50, 100].map { .init(L10n.text("太阳能强度 ≥ \(Int($0))%"), $0) })
+                                        .frame(maxWidth: 220)
+                                    Spacer()
+                                }.padding(.top, 4)
+                            }
+                        }
+                        if category != categories.last {
+                            Divider().overlay(PulseTheme.separator)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private func metricTile(_ kind: MetricKind) -> some View {
+        let isSelected = model.selectedMetrics(for: destination).contains(kind)
+        let accent = PulseTheme.color(kind)
+        return Button {
+            model.select([kind], enabled: !isSelected, destination: destination)
+        } label: {
+            HStack(spacing: 10) {
+                MetricIcon(kind: kind, size: 15)
+                    .foregroundStyle(accent)
+                    .frame(width: 30, height: 30)
+                    .background(accent.opacity(isSelected ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text(kind.title))
+                        .font(PulseTheme.font(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(L10n.text("\(model.display(kind)) \(kind.unit)"))
+                        .font(PulseTheme.font(size: 11, design: .monospaced))
+                        .foregroundStyle(PulseTheme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(isSelected ? PulseTheme.mint : PulseTheme.secondary.opacity(0.45))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? PulseTheme.mint.opacity(0.07) : Color.primary.opacity(0.025))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isSelected ? PulseTheme.mint.opacity(0.5) : PulseTheme.separator.opacity(0.75), lineWidth: isSelected ? 1.2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.text("\(kind.title) · \(destination.title)"))
+        .accessibilityValue(L10n.text(isSelected ? "已选择" : "未选择"))
     }
 }
 

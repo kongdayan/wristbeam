@@ -140,12 +140,13 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
         let title = NSMutableAttributedString(string: "")
         for reading in presentation.readings {
             let kind = reading.kind
-            if title.length > 0 { title.append(NSAttributedString(string: "   ")) }
+            if title.length > 0 { title.append(NSAttributedString(string: "  ")) }
             let attachment = NSTextAttachment()
-            attachment.image = MetricIconArtwork.menuImage(for: kind, appearance: button.effectiveAppearance)
-            attachment.bounds = NSRect(x: 0, y: -4, width: 18, height: 18)
+            let glyph = MetricIconArtwork.menuImage(for: kind, appearance: button.effectiveAppearance)
+            attachment.image = glyph
+            attachment.bounds = NSRect(x: 0, y: -2.5, width: glyph.size.width, height: glyph.size.height)
             title.append(NSAttributedString(attachment: attachment))
-            title.append(NSAttributedString(string: " \(reading.value)"))
+            title.append(NSAttributedString(string: "\u{2009}\(reading.value)"))
         }
         if selected.count > 5 { title.append(NSAttributedString(string: "  +\(selected.count - 5)")) }
         title.addAttributes([.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: title.length))
