@@ -149,6 +149,12 @@ struct SettingsRootView: View {
 
 struct OverviewPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel, onLayout: (([String: CGRect]) -> Void)? = nil) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud
+        self.onLayout = onLayout
+    }
     var onLayout: (([String: CGRect]) -> Void)? = nil
     @State private var showStyle = false
     @State private var shareRequest: DashboardShareRequest?
@@ -494,9 +500,12 @@ struct WatchPage: View {
 
 struct AccountPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedUploads: GarminUploadQueue
     @ObservedObject private var cloud: GarminChinaCloud
     @State private var refreshingAccount = false
-    init(model: AppModel) { self.model = model; cloud = model.cloud }
+    init(model: AppModel) {
+        observedUploads = model.uploads
+        self.model = model; cloud = model.cloud }
     var body: some View {
         VStack(spacing: PulseLayout.sectionGap) {
             PulseCard {
@@ -694,6 +703,10 @@ struct MetricSelectionPage: View {
 
 struct LoginSheet: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel) {
+        self.model = model; observedCloud = model.cloud
+    }
     @State private var callbackURL = ""
     @State private var callbackError = ""
     @State private var loginLoading = false

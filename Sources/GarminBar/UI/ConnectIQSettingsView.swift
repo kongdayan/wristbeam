@@ -40,12 +40,16 @@ struct ConnectIQSettingsEditorContext {
 
 struct ConnectIQSettingsSheet: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedConnectIQ: ConnectIQLibrary
     @StateObject private var controller: ConnectIQSettingsController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     private let face: GFDIInstalledWatchFace
     private let onSaved: () -> Void
     init(model: AppModel, face: GFDIInstalledWatchFace, onSaved: @escaping () -> Void = {}) {
+        observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedConnectIQ = model.connectIQ
         self.model = model; self.face = face
         self.onSaved = onSaved
         _controller = StateObject(wrappedValue: ConnectIQSettingsController(cloud: model.cloud, bluetooth: model.bluetooth, face: face))

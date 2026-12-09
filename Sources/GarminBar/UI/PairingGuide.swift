@@ -2,11 +2,14 @@ import SwiftUI
 
 struct PairingGuide: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
     @ObservedObject private var bluetooth: WatchBluetooth
     @State private var showHelp = false
     @State private var showDetails = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(model: AppModel) { self.model = model; bluetooth = model.bluetooth }
+    init(model: AppModel) {
+        observedCloud = model.cloud
+        self.model = model; bluetooth = model.bluetooth }
     private var stage: WatchSetupStep {
         WatchSetupStep.resolve(scanning: bluetooth.isScanning, discovered: !bluetooth.nearby.isEmpty,
                                connecting: bluetooth.isConnecting, connected: bluetooth.isConnected, filesReady: bluetooth.canSyncFiles)

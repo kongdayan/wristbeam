@@ -7,13 +7,20 @@ import UniformTypeIdentifiers
 final class AppModel: ObservableObject {
     let bluetooth = WatchBluetooth()
     let cloud = GarminChinaCloud(automaticallyRestore: !PulseRuntime.isPreview, networkEnabled: !PulseRuntime.isPreview && AppPreferences.shared.cloudSyncEnabled)
-    let widgetPublisher = PulseWidgetPublisher()
-    let updater = PulseUpdater()
-    let developer = DeveloperAccess()
-    let weather = WatchWeatherController()
-    let activities = ActivityLibrary()
-    let connectIQ = ConnectIQLibrary()
-    lazy var uploads = GarminUploadQueue(cloud: cloud, directory: AppPaths.directory("UploadQueue"))
+    lazy var widgetPublisher = PulseWidgetPublisher()
+    lazy var updater = PulseUpdater()
+    lazy var developer = DeveloperAccess()
+    lazy var weather = WatchWeatherController()
+    lazy var activities = ActivityLibrary()
+    lazy var connectIQ = ConnectIQLibrary()
+    lazy var uploads: GarminUploadQueue = {
+        let queue = GarminUploadQueue(cloud: cloud, directory: AppPaths.directory("UploadQueue"))
+        // Preserve the upload opt-in even if a view accesses the queue before
+        // deferred startup wiring, or authentication completes very quickly.
+        queue.automaticSyncEnabled = cloudSyncEnabled && autoUpload && !preview
+        queue.localDeviceID = watchUnitID
+        return queue
+    }()
     @Published var metrics: [MetricKind: MetricSample] = [:]
     @Published var history: [MetricKind: [MetricSample]] = [:]
     var loadedHistoryDays: Set<String> = []
@@ -148,6 +155,17 @@ final class AppModel: ObservableObject {
     var chartSaveRevisions: [String: UInt64] = [:]
     var pendingChartSaves: [String: [MetricKind: MetricDaySeries]] = [:]
     private var subscriptions: Set<AnyCancellable> = []
+    private var startupTask: Task<Void, Never>?
+    private var scheduledHealthRefresh: Task<Void, Never>?
+    var lastSnapshotWrite = Date.distantPast
+    private struct HealthRefreshKey: Equatable {
+        var owner: String
+        var device: String
+        var threshold: Double
+    }
+    private var healthRefreshKey: HealthRefreshKey?
+    var healthRefreshTask: Task<Void, Never>?
+    var healthRefreshID = UUID()
     var lastAutoSync = Date.distantPast
     var manualFileSync = false
     var fileSyncRequested = false
@@ -167,6 +185,24 @@ final class AppModel: ObservableObject {
     init() {
         L10n.language = language
         PulseTheme.textScale = fontScale
+        configureReceivers()
+        if !preview {
+            let owner = HealthAccountScope.resolve(region: cloud.region, accountGUID: cloud.accountGUID,
+                networkEnabled: cloud.networkEnabled, signedOut: AppPreferences.shared.bool(forKey: "\(cloud.region.preferencePrefix).signedOut"), preferences: .shared)
+            let samples = LatestMetricsSnapshot.load(file: AppPaths.directory("Charts").appendingPathComponent("Latest.bplist"), owner: owner)
+            metrics = Dictionary(samples.map { ($0.kind, $0) }, uniquingKeysWith: { _, new in new })
+        }
+        log("WristBeam 已启动")
+        // Let AppKit/SwiftUI present the first frame before scans, queue restoration,
+        // developer services and subscriptions with immediate initial emissions.
+        startupTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            self?.startBackgroundWork()
+        }
+    }
+    deinit { startupTask?.cancel(); scheduledHealthRefresh?.cancel(); healthRefreshTask?.cancel() }
+
+    private func configureReceivers() {
         journal.onEvent = { [weak self] event in Task { @MainActor in
             guard let self else { return }
             switch event {
@@ -187,7 +223,7 @@ final class AppModel: ObservableObject {
         }
         bluetooth.onDeviceID = { [weak self] value in
             self?.watchUnitID = value
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }
         bluetooth.onSyncFinished = { [weak self] success in
             guard let self else { return }
@@ -211,13 +247,11 @@ final class AppModel: ObservableObject {
             catch { self.storageIssues.insert("fileQueueWriteFailed"); self.log("文件入队失败：\(error.localizedDescription)") }
             if self.cloudSyncEnabled && self.autoUpload && !self.preview { Task { await self.uploads.syncNow(force: false) } }
         }
-        uploads.automaticSyncEnabled = cloudSyncEnabled && autoUpload && !preview
-        bluetooth.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        cloud.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        uploads.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        updater.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        uploads.$isSyncing.removeDuplicates().sink { [weak self] syncing in
-            if !syncing { Task { await self?.refreshHealthMetrics(force: true); await self?.refreshSeries(day: Date(), force: true) } }
+    }
+
+    private func startBackgroundWork() {
+        uploads.$isSyncing.removeDuplicates().dropFirst().sink { [weak self] syncing in
+            if !syncing { self?.scheduleHealthRefresh() }
         }.store(in: &subscriptions)
         bluetooth.$canSyncFiles.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] ready in
             guard let self, ready, !self.preview, !self.isMaintainingLocalStorage else { return }
@@ -235,6 +269,12 @@ final class AppModel: ObservableObject {
             self.lastAutoSync = Date()
             self.bluetooth.requestFileSync()
         }.store(in: &subscriptions)
+        bluetooth.$registeredMetrics.combineLatest(bluetooth.$availableMetrics)
+            .map { $0.union($1) }.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
+        bluetooth.$isConnected.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &subscriptions)
         bluetooth.$isConnected.removeDuplicates().sink { [weak self] connected in
             if !connected { self?.manualFileSync = false }
         }.store(in: &subscriptions)
@@ -244,12 +284,12 @@ final class AppModel: ObservableObject {
             self.bluetooth.updateAccountGUID(self.cloudSyncEnabled && !guid.isEmpty ? guid : nil)
             Task { @MainActor [weak self] in self?.reconcileHealthScope() }
         }.store(in: &subscriptions)
-        cloud.$deviceId.sink { [weak self] id in
+        cloud.$deviceId.removeDuplicates().sink { [weak self] id in
             if self?.watchUnitID.isEmpty == true { self?.watchUnitID = id }
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }.store(in: &subscriptions)
         cloud.$devices.sink { [weak self] _ in
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }.store(in: &subscriptions)
         cloud.$isAuthenticated.sink { [weak self] authenticated in
             guard let self else { return }
@@ -261,16 +301,23 @@ final class AppModel: ObservableObject {
             }
         }.store(in: &subscriptions)
         if !preview { activities.attach(cloud); connectIQ.attach(cloud) }
-        connectIQ.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         activities.$accountRevision.dropFirst().sink { [weak self] _ in self?.resetActivityBrowsing() }.store(in: &subscriptions)
-        activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         developer.attach(self)
         weather.attach(cloud: cloud, bluetooth: bluetooth)
         Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] date in
             self?.tickSynchronization(at: date)
         }.store(in: &subscriptions)
         if !preview { restoreSeries(day: Date()); refreshLocalDataSummary() }
-        log("WristBeam 已启动")
+        if !preview { Task { await retryReceivedFiles() } }
+    }
+
+    /// Merge startup device/account/upload bursts after publishers have committed.
+    func scheduleHealthRefresh() {
+        scheduledHealthRefresh?.cancel()
+        scheduledHealthRefresh = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+            await self?.refreshHealthMetrics(force: true)
+        }
     }
 
     var visibleMetrics: [MetricKind] {
@@ -371,20 +418,42 @@ final class AppModel: ObservableObject {
         if events.count > 150 { events.removeLast(events.count - 150) }
     }
     func refreshHealthMetrics(force: Bool = false) async {
-        guard !preview, cloud.isAuthenticated, !isRefreshingHealth, force || now.timeIntervalSince(lastHealthRefresh) >= 60 else { return }
+        let key = HealthRefreshKey(owner: seriesOwner, device: watchUnitID.isEmpty ? cloud.deviceId : watchUnitID, threshold: sunlightThreshold)
+        if let task = healthRefreshTask {
+            let inFlightKey = healthRefreshKey
+            await task.value
+            if inFlightKey != key, !Task.isCancelled { await refreshHealthMetrics(force: force) }
+            return
+        }
+        guard !preview, cloud.isAuthenticated, !Task.isCancelled, force || now.timeIntervalSince(lastHealthRefresh) >= 60 else { return }
+        let requestID = UUID()
+        healthRefreshID = requestID; healthRefreshKey = key
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if healthRefreshID == requestID { healthRefreshTask = nil; healthRefreshKey = nil }
+            }
+            await performHealthRefresh(force: force)
+        }
+        healthRefreshTask = task
+        await task.value
+    }
+
+    private func performHealthRefresh(force: Bool) async {
+        guard !preview, cloud.isAuthenticated, !Task.isCancelled else { return }
         let device = watchUnitID.isEmpty ? cloud.deviceId : watchUnitID
         guard !device.isEmpty, cloud.devices.contains(where: { $0.id == device }) else {
             if force { healthStatus = "请在设备账号中选择关联手表，再刷新健康数据。" }
             return
         }
         isRefreshingHealth = true; lastHealthRefresh = Date()
-        let owner = seriesOwner
+        let owner = seriesOwner, threshold = sunlightThreshold
         defer {
             isRefreshingHealth = false
-            if owner != seriesOwner { Task { await refreshHealthMetrics(force: true) } }
+            if owner != seriesOwner || device != (watchUnitID.isEmpty ? cloud.deviceId : watchUnitID) || threshold != sunlightThreshold { scheduleHealthRefresh() }
         }
-        let snapshot = await cloud.healthMetrics(deviceID: device, sunlightThreshold: sunlightThreshold)
-        guard owner == seriesOwner, cloud.isAuthenticated else { return }
+        let snapshot = await cloud.healthMetrics(deviceID: device, sunlightThreshold: threshold)
+        guard owner == seriesOwner, device == (watchUnitID.isEmpty ? cloud.deviceId : watchUnitID), threshold == sunlightThreshold, cloud.isAuthenticated else { return }
         if let report = snapshot.hrv { applyHRV(report) }
         for sample in snapshot.samples where !sample.kind.isOvernightHRV { receive(sample) }
         if !snapshot.samples.isEmpty {

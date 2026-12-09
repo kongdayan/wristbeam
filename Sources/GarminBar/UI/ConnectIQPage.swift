@@ -8,6 +8,8 @@ private struct ConnectIQSaveRequest {
 
 struct ConnectIQPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
     @ObservedObject private var library: ConnectIQLibrary
     @State private var automaticReadUnitID: UInt32?
     @State private var catalogLoadPending = false
@@ -22,7 +24,9 @@ struct ConnectIQPage: View {
     @State private var settingsSaved = false
     @FocusState private var searchFocused: Bool
 
-    init(model: AppModel) { self.model = model; library = model.connectIQ }
+    init(model: AppModel) {
+        observedBluetooth = model.bluetooth; observedCloud = model.cloud
+        self.model = model; library = model.connectIQ }
 
     private var scopeBar: some View {
         let items: [(Int, String)] = [(0, L10n.text("已安装")), (1, L10n.text("发现表盘"))]

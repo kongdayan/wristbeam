@@ -136,3 +136,15 @@ enum MetricLayout {
         return Set(ids.compactMap(MetricKind.init(rawValue:)).filter { !$0.isDeviceStatus })
     }
 }
+
+/// Value projection used before constructing AppKit attachments or attributed text.
+struct MenuBarPresentation: Equatable {
+    struct Reading: Equatable {
+        var kind: MetricKind
+        var value: String
+    }
+    var readings: [Reading]
+    var additionalCount: Int
+    var accessibilityText: String
+    var dark: Bool
+}

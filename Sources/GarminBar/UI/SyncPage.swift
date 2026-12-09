@@ -3,9 +3,13 @@ import AppKit
 
 struct SyncPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
     @State private var showSettings: Bool
     @State private var showFiles: Bool
     init(model: AppModel, initiallyExpanded: Bool = false) {
+        observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedUploads = model.uploads
         self.model = model
         _showSettings = State(initialValue: initiallyExpanded)
         _showFiles = State(initialValue: initiallyExpanded)

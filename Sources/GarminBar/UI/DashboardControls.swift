@@ -2,6 +2,10 @@ import SwiftUI
 
 struct WatchBatteryBadge: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth
+    }
     private var sample: MetricSample? {
         guard let sample = model.metrics[.watchBattery], sample.value.isFinite, (0...100).contains(sample.value) else { return nil }
         return sample
@@ -33,6 +37,12 @@ struct WatchBatteryBadge: View {
 
 struct DashboardConnectionStatus: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedUploads = model.uploads
+    }
     @Environment(\.colorScheme) private var colorScheme
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
     var body: some View {

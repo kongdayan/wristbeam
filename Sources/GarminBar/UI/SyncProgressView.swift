@@ -2,6 +2,13 @@ import SwiftUI
 
 struct SyncProgressView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
+    init(model: AppModel, embedded: Bool = false) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedUploads = model.uploads
+        self.embedded = embedded
+    }
     var embedded = false
     var body: some View {
         if embedded {

@@ -21,6 +21,9 @@ import UniformTypeIdentifiers
         seriesOwner = owner; seriesDays = [:]; loadedHistoryDays = []; historyReadIssues = [:]
         pendingChartSaves = [:]; chartSaveRevisions = [:]; metricSyncedAt = [:]; seriesNotes = [:]; lastSeriesRefresh = [:]; lastHealthRefresh = .distantPast
         metrics = metrics.filter { $0.value.origin == .watch }; metricNotes = [:]
+        for sample in LatestMetricsSnapshot.load(file: AppPaths.directory("Charts").appendingPathComponent("Latest.bplist"), owner: owner) where metrics[sample.kind] == nil {
+            metrics[sample.kind] = sample
+        }
         seriesStore = owner.isEmpty ? nil : MetricSeriesStore(directory: AppPaths.directory("Charts").appendingPathComponent(owner))
         restoreSeries(day: Date())
         if let store = hrvStore {

@@ -62,6 +62,8 @@ final class GarminChinaCloud: ObservableObject {
             config.timeoutIntervalForResource = 90
             config.httpCookieStorage = nil
             config.urlCache = nil
+            config.httpMaximumConnectionsPerHost = 6
+            config.httpShouldUsePipelining = true
             self.session = URLSession(configuration: config, delegate: GarminNoRedirectDelegate(), delegateQueue: nil)
         }
         deviceId = preferences.string(forKey: "\(region.preferencePrefix).selectedDeviceID") ?? ""
@@ -245,21 +247,33 @@ final class GarminChinaCloud: ObservableObject {
         guard isAuthenticated else { result.detail = "登录\(region.title)后读取同步指标"; return result }
         guard devices.contains(where: { $0.id == deviceID }) else { result.detail = "等待确认当前手表属于已登录账户"; return result }
         let now = Date(), date = GarminHealthMetrics.calendarDate(Date())
-        if !profileDisplayName.isEmpty {
-            do {
-                var components = URLComponents(string: requestRegion.apiBase)!
-                components.path = "/usersummary-service/usersummary/daily/\(profileDisplayName)"
-                components.queryItems = [URLQueryItem(name: "calendarDate", value: date)]
-                let response = try await authenticatedRequest(url: components.url!)
-                guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, "今日健康汇总") }
-                result.samples += try GarminHealthMetrics.daily(response.0, now: now)
-            } catch { result.detail = "今日指标读取未完成：\(safeMessage(error))" }
+        let profile = profileDisplayName
+        func daily() async throws -> [MetricSample] {
+            guard !profile.isEmpty else { return [] }
+            guard generation == authenticationGeneration, !Task.isCancelled else { throw CancellationError() }
+            var components = URLComponents(string: requestRegion.apiBase)!
+            components.path = "/usersummary-service/usersummary/daily/\(profile)"
+            components.queryItems = [URLQueryItem(name: "calendarDate", value: date)]
+            let response = try await authenticatedRequest(url: components.url!)
+            guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, "今日健康汇总") }
+            return try GarminHealthMetrics.daily(response.0, now: now)
         }
-        do {
+        func solar() async throws -> MetricDaySeries {
+            guard generation == authenticationGeneration, !Task.isCancelled else { throw CancellationError() }
             let url = URL(string: "\(requestRegion.apiBase)/mobile-gateway/solar/\(deviceID)/\(date)/\(date)")!
             let response = try await authenticatedRequest(url: url)
             guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, "太阳能记录") }
-            let series = try GarminHealthMetrics.solarTimeline(response.0, day: now, now: now)
+            return try GarminHealthMetrics.solarTimeline(response.0, day: now, now: now)
+        }
+        // Await in presentation order to preserve daily > solar > HRV error precedence.
+        // Each branch starts immediately; the HRV history/night dependency stays intact.
+        async let dailyResponse = daily()
+        async let solarResponse = solar()
+        async let hrvResponse = overnightHRV(day: now)
+        do { result.samples += try await dailyResponse }
+        catch { result.detail = "今日指标读取未完成：\(safeMessage(error))" }
+        do {
+            let series = try await solarResponse
             result.solarSeries = series
             let samples = GarminHealthMetrics.solarSamples(series, threshold: sunlightThreshold)
             result.samples += samples
@@ -271,7 +285,7 @@ final class GarminChinaCloud: ObservableObject {
             if result.detail.isEmpty { result.detail = "太阳能记录读取未完成：\(safeMessage(error))" }
         }
         do {
-            result.hrv = try await overnightHRV(day: now)
+            result.hrv = try await hrvResponse
             result.samples += result.hrv?.samples ?? []
         } catch {
             if result.detail.isEmpty { result.detail = "HRV 读取未完成：\(safeMessage(error))" }
@@ -330,60 +344,56 @@ final class GarminChinaCloud: ObservableObject {
             targets.append(day)
         }
         guard !targets.isEmpty else { return [] }
-        var fetched: [(Date, [MetricSample])] = []
         let now = Date()
-        for day in targets {
-            guard !Task.isCancelled, generation == authenticationGeneration else { break }
-            let date = GarminHealthMetrics.calendarDate(day)
+        let fetched = await GarminRequestPool.map(targets, limit: 6) { [self] day -> (Date, [MetricSample])? in
+            guard !Task.isCancelled, generation == authenticationGeneration else { return nil }
             var components = URLComponents(string: requestRegion.apiBase)!
             components.path = "/usersummary-service/usersummary/daily/\(profile)"
-            components.queryItems = [URLQueryItem(name: "calendarDate", value: date)]
+            components.queryItems = [URLQueryItem(name: "calendarDate", value: GarminHealthMetrics.calendarDate(day))]
             do {
                 let response = try await authenticatedRequest(url: components.url!)
-                guard generation == authenticationGeneration else { break }
-                guard response.1.statusCode == 200 else { continue }
+                guard generation == authenticationGeneration, response.1.statusCode == 200 else { return nil }
                 let samples = try GarminHealthMetrics.daily(response.0, targetDay: day, now: now)
-                if !samples.isEmpty { fetched.append((day, samples)) }
-            } catch {
-                if Task.isCancelled { break }
-            }
+                return samples.isEmpty ? nil : (day, samples)
+            } catch { return nil }
         }
-        return fetched
+        guard generation == authenticationGeneration, !Task.isCancelled else { return [] }
+        return fetched.compactMap { $0 }
     }
 
     func dailySeries(deviceID: String, day: Date) async -> GarminSeriesRefresh {
         var result = GarminSeriesRefresh()
-        guard isAuthenticated, !profileDisplayName.isEmpty else { result.detail = "登录\(region.title)后读取全天曲线"; return result }
+        guard isAuthenticated else { result.detail = "登录\(region.title)后读取全天曲线"; return result }
         guard devices.contains(where: { $0.id == deviceID }) else { result.detail = "当前账户未关联此手表"; return result }
         let generation = authenticationGeneration, owner = accountGUID, profile = profileDisplayName, now = Date(), requestRegion = region
-        await withTaskGroup(of: (GarminSeriesEndpoint, [MetricKind: MetricDaySeries]?, String?).self) { group in
-            for endpoint in GarminSeriesEndpoint.allCases {
-                group.addTask { @MainActor [self] in
-                    do {
-                        guard authenticationGeneration == generation else { throw CancellationError() }
-                        let response = try await authenticatedRequest(url: endpoint.url(day: day, profile: profile, region: requestRegion))
-                        guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, "全天记录") }
-                        return (endpoint, try GarminDailySeries.parse(response.0, endpoint: endpoint, day: day, now: now), nil)
-                    } catch { return (endpoint, nil, safeMessage(error)) }
+        // nil is the independent solar endpoint, sharing the same six-request budget.
+        let endpoints = GarminSeriesEndpoint.allCases.map(Optional.some) + [nil]
+        let responses = await GarminRequestPool.map(endpoints, limit: 6) { [self] endpoint -> ([MetricKind: MetricDaySeries]?, String?) in
+            do {
+                guard authenticationGeneration == generation, !Task.isCancelled else { throw CancellationError() }
+                let url: URL
+                if let endpoint { url = endpoint.url(day: day, profile: profile, region: requestRegion) }
+                else {
+                    let date = GarminHealthMetrics.calendarDate(day)
+                    url = URL(string: "\(requestRegion.apiBase)/mobile-gateway/solar/\(deviceID)/\(date)/\(date)")!
                 }
-            }
-            for await (endpoint, series, error) in group {
-                if let series {
-                    for (kind, incoming) in series { result.series[kind] = result.series[kind].map { $0.merging(incoming) } ?? incoming }
-                } else {
-                    for kind in endpoint.kinds { result.notes[kind] = "全天记录暂不可用：\(error ?? "请稍后重试")" }
+                let response = try await authenticatedRequest(url: url)
+                guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, endpoint == nil ? "全天光照" : "全天记录") }
+                if let endpoint { return (try GarminDailySeries.parse(response.0, endpoint: endpoint, day: day, now: now), nil) }
+                return ([.solarIntensity: try GarminHealthMetrics.solarTimeline(response.0, day: day, now: now)], nil)
+            } catch { return (nil, safeMessage(error)) }
+        }
+        guard authenticationGeneration == generation, accountGUID == owner, isAuthenticated, !Task.isCancelled else { return GarminSeriesRefresh(detail: "账户已变化，请重新读取曲线") }
+        // Merge in endpoint order, never completion order (stress can also carry body battery).
+        for (endpoint, response) in zip(endpoints, responses) {
+            if let series = response.0 {
+                for (kind, incoming) in series { result.series[kind] = result.series[kind].map { $0.merging(incoming) } ?? incoming }
+            } else {
+                for kind in endpoint?.kinds ?? [.solarIntensity] {
+                    result.notes[kind] = endpoint == nil ? "光照记录暂不可用：\(response.1 ?? "请稍后重试")" : "全天记录暂不可用：\(response.1 ?? "请稍后重试")"
                 }
             }
         }
-        do {
-            let date = GarminHealthMetrics.calendarDate(day)
-            guard authenticationGeneration == generation else { throw CancellationError() }
-            let url = URL(string: "\(requestRegion.apiBase)/mobile-gateway/solar/\(deviceID)/\(date)/\(date)")!
-            let response = try await authenticatedRequest(url: url)
-            guard response.1.statusCode == 200 else { throw GarminCloudError.http(response.1.statusCode, "全天光照") }
-            result.series[.solarIntensity] = try GarminHealthMetrics.solarTimeline(response.0, day: day, now: now)
-        } catch { result.notes[.solarIntensity] = "光照记录暂不可用：\(safeMessage(error))" }
-        guard authenticationGeneration == generation, accountGUID == owner, isAuthenticated else { return GarminSeriesRefresh(detail: "账户已变化，请重新读取曲线") }
         for kind in Array(result.series.keys) {
             if var series = result.series[kind] { series.source = series.source.replacingOccurrences(of: "佳明中国", with: region.title); result.series[kind] = series }
         }

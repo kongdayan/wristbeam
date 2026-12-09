@@ -2,6 +2,10 @@ import SwiftUI
 
 struct FloatingPulseView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth
+    }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme

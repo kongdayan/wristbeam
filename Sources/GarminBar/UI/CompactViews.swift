@@ -23,6 +23,13 @@ private func menuBounds(_ name: String) -> some View {
 /// A quick glance and a route into the main window; opening this view never starts a sync.
 struct MenuPopover: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
+    init(model: AppModel, onLayout: (([String: CGRect]) -> Void)? = nil, onDismiss: @escaping () -> Void = {}) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedUploads = model.uploads
+        self.onLayout = onLayout; self.onDismiss = onDismiss
+    }
     var onLayout: (([String: CGRect]) -> Void)? = nil
     var onDismiss: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme

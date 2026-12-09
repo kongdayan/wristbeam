@@ -31,7 +31,8 @@ enum GarminPulseMain {
 final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSPopoverDelegate {
     let model = AppModel()
     private var statusItem: NSStatusItem!
-    private var popover: NSPopover!
+    private var popover: NSPopover?
+    private var lastMenuPresentation: MenuBarPresentation?
     private var settingsWindow: PulseSettingsWindow?
     private var floatingPanel: NSPanel?
     private var subscriptions: Set<AnyCancellable> = []
@@ -70,7 +71,7 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
                 else if command == "stop-watch-capture" { self.model.bluetooth.requestCapture.stop() }
                 else if command == "refresh-weather" { self.model.weather.refresh() }
                 else if command == "refresh-metrics" { self.model.refreshMetricsNow() }
-                else if command == "show-menu" { if !self.popover.isShown { self.togglePopover(nil) } }
+                else if command == "show-menu" { if self.popover?.isShown != true { self.togglePopover(nil) } }
                 else if command == "review-storage" { self.model.openSettings(.sync); self.model.showLocalStorageReview = true }
                 else if command == "connect", let rawID = notification.userInfo?["watchID"] as? String, let id = UUID(uuidString: rawID),
                         self.model.bluetooth.nearby.contains(where: { $0.id == id && $0.offersGarmin && Date().timeIntervalSince($0.lastSeen) < 45 }) { self.model.bluetooth.connect(id) }
@@ -84,22 +85,19 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
             button.target = self; button.action = #selector(togglePopover(_:))
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
-        popover = NSPopover(); popover.behavior = .transient
-        popover.delegate = self
-        let menuController = PulseMenuHostingController(rootView: MenuPopover(model: model, onDismiss: { [weak self] in
-            self?.popover.performClose(nil)
-        }))
-        menuController.dismissMenu = { [weak self] in self?.popover.performClose(nil) }
-        popover.contentViewController = menuController
-        model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
-            DispatchQueue.main.async {
-                self?.refreshStatusItem()
-                if let self {
-                    self.settingsWindow?.title = PulseSettingsWindow.title(for: self.model)
-                    if self.popover?.isShown == true { self.resizeMenuPopover() }
-                }
-            }
-        }.store(in: &subscriptions)
+        // Child views observe their own models. The native shell coalesces only
+        // its inexpensive projection; it never rebroadcasts child changes to SwiftUI.
+        Publishers.MergeMany([model.objectWillChange.eraseToAnyPublisher(),
+            model.bluetooth.objectWillChange.eraseToAnyPublisher(), model.cloud.objectWillChange.eraseToAnyPublisher(),
+            model.uploads.objectWillChange.eraseToAnyPublisher()])
+            .receive(on: RunLoop.main).throttle(for: .milliseconds(50), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] in
+                guard let self else { return }
+                self.refreshStatusItem()
+                let title = PulseSettingsWindow.title(for: self.model)
+                if self.settingsWindow?.title != title { self.settingsWindow?.title = title }
+                if self.popover?.isShown == true { self.resizeMenuPopover() }
+            }.store(in: &subscriptions)
         menuAppearanceObserver = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.async { self?.refreshStatusItem() }
         }
@@ -119,7 +117,10 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
         model.bluetooth.connectAutomaticallyAtLaunch()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wokeUp), name: NSWorkspace.didWakeNotification, object: nil)
         if !model.preview {
-            Task { await model.updater.check(automatic: true) }
+            Task { @MainActor [weak self] in
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                await self?.model.updater.check(automatic: true)
+            }
             Timer.publish(every: 3600, on: .main, in: .common).autoconnect().sink { [weak self] _ in Task { await self?.model.updater.check(automatic: true) } }.store(in: &subscriptions)
         }
     }
@@ -131,21 +132,27 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
     private func refreshStatusItem() {
         guard let button = statusItem?.button else { return }
         let selected = model.menuVisibleMetrics
+        let presentation = MenuBarPresentation(readings: selected.prefix(5).map { .init(kind: $0, value: model.display($0)) },
+            additionalCount: max(0, selected.count - 5), accessibilityText: model.menuAccessibilityText,
+            dark: button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+        guard presentation != lastMenuPresentation else { return }
+        lastMenuPresentation = presentation
         let title = NSMutableAttributedString(string: "")
-        for kind in selected.prefix(5) {
+        for reading in presentation.readings {
+            let kind = reading.kind
             if title.length > 0 { title.append(NSAttributedString(string: "   ")) }
             let attachment = NSTextAttachment()
             attachment.image = MetricIconArtwork.menuImage(for: kind, appearance: button.effectiveAppearance)
             attachment.bounds = NSRect(x: 0, y: -4, width: 18, height: 18)
             title.append(NSAttributedString(attachment: attachment))
-            title.append(NSAttributedString(string: " \(model.display(kind))"))
+            title.append(NSAttributedString(string: " \(reading.value)"))
         }
         if selected.count > 5 { title.append(NSAttributedString(string: "  +\(selected.count - 5)")) }
         title.addAttributes([.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: title.length))
         button.attributedTitle = title
         button.image = selected.isEmpty ? NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "WristBeam") : nil
-        button.toolTip = model.menuAccessibilityText
-        button.setAccessibilityLabel(model.menuAccessibilityText)
+        button.toolTip = presentation.accessibilityText
+        button.setAccessibilityLabel(presentation.accessibilityText)
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
@@ -156,8 +163,22 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
         }
     }
 
+    private func makeMenuPopover() -> NSPopover {
+        if let popover { return popover }
+        let created = NSPopover(); created.behavior = .transient; created.delegate = self
+        let controller = PulseMenuHostingController(rootView: MenuPopover(model: model, onDismiss: { [weak self] in
+            self?.popover?.performClose(nil)
+        }))
+        controller.dismissMenu = { [weak self] in self?.popover?.performClose(nil) }
+        created.contentViewController = controller
+        created.appearance = model.appearance == .system ? nil : NSAppearance(named: model.appearance == .light ? .aqua : .darkAqua)
+        popover = created
+        return created
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem.button else { return }
+        let popover = makeMenuPopover()
         if popover.isShown { popover.performClose(sender) }
         else {
             resizeMenuPopover()
@@ -167,7 +188,7 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
             popover.contentViewController?.view.window?.title = "WristBeam Menu"
             if model.preview {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                    guard let self, self.popover.isShown, let view = self.popover.contentViewController?.view else { return }
+                    guard let self, let popover = self.popover, popover.isShown, let view = popover.contentViewController?.view else { return }
                     view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
                     self.captureShowcase(view, name: "menu-popup.png")
                 }
@@ -176,8 +197,8 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
     }
 
     func popoverDidShow(_ notification: Notification) {
-        model.menuPresented = popover.isShown && popover.contentViewController?.view.window?.isVisible == true
-        model.menuPopoverSize = popover.contentSize
+        model.menuPresented = popover?.isShown == true && popover?.contentViewController?.view.window?.isVisible == true
+        model.menuPopoverSize = popover?.contentSize ?? .zero
         model.writeRuntimeState()
     }
 
@@ -187,7 +208,7 @@ final class PulseAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidat
     }
 
     private func resizeMenuPopover() {
-        guard let view = popover.contentViewController?.view else { return }
+        guard let popover, let view = popover.contentViewController?.view else { return }
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
         guard size.width > 0, size.height > 0 else { return }

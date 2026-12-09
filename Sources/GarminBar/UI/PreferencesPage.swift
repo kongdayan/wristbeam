@@ -2,8 +2,12 @@ import SwiftUI
 
 struct PreferencesPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUpdater: PulseUpdater
     @ObservedObject private var bluetooth: WatchBluetooth
-    init(model: AppModel) { self.model = model; self.bluetooth = model.bluetooth }
+    init(model: AppModel) {
+        observedCloud = model.cloud; observedUpdater = model.updater
+        self.model = model; self.bluetooth = model.bluetooth }
     var body: some View {
         VStack(alignment:.leading,spacing:23) {
             switch model.settingsPage {

@@ -148,6 +148,7 @@ final class MetricSeriesStore {
     static func clearingHistory<T>(_ operation: () throws -> T) rethrows -> T {
         maintenanceLock.lock(); defer { maintenanceLock.unlock() }
         generation += 1 // Reject every save scheduled before the clear, even on rollback.
+        HealthHistoryReader.invalidateCaches()
         return try operation()
     }
     static func writeHistoryIndex(_ data: Data, to url: URL, generation: UInt64) throws {
@@ -194,7 +195,7 @@ final class MetricSeriesStore {
         writtenRevisions[key] = revision
     }
     func save(_ series: [MetricKind: MetricDaySeries], day: Date) { try? saveChecked(series, day: day) }
-    private func file(_ day: Date) -> URL { directory.appendingPathComponent(GarminHealthMetrics.calendarDate(day) + ".json") }
+    func file(_ day: Date) -> URL { directory.appendingPathComponent(GarminHealthMetrics.calendarDate(day) + ".json") }
     static func localReadings(day: Date, now: Date = Date()) -> [MetricKind: MetricDaySeries] {
         HealthHistoryReader(telemetry: AppPaths.directory("Telemetry")).read(day: day, now: now).series
     }

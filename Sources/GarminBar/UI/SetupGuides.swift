@@ -124,6 +124,11 @@ struct FirstConnectionGuide: View {
 
 struct SyncSetupGuide: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L10n.text("接收手表数据不需要云账号。原始 FIT 和实时读数暂存在本机，云同步可在设备账号中开启。"))

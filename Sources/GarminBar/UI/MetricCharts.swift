@@ -30,6 +30,10 @@ private func stressColor(_ value: Double?) -> Color {
 /// Small cards use the same timestamp domain as the detail chart. Canvas avoids
 /// creating thousands of chart marks in each always-visible floating card.
 struct MetricMiniChart: View, Equatable {
+    @State private var sampling = ChartSamplingCache()
+    static func == (left: Self, right: Self) -> Bool {
+        left.series == right.series && left.kind == right.kind && left.axes == right.axes && left.textScale == right.textScale && left.language == right.language
+    }
     let series: MetricDaySeries?
     let kind: MetricKind
     var axes = true
@@ -48,7 +52,7 @@ struct MetricMiniChart: View, Equatable {
                 grid.move(to: CGPoint(x: 0, y: size.height)); grid.addLine(to: CGPoint(x: size.width, y: size.height))
                 context.stroke(grid, with: .color(Color.primary.opacity(0.07)), style: StrokeStyle(lineWidth: 0.6))
                 guard let original = series else { return }
-                let series = original.sampled(width: Double(size.width), domain: start...end)
+                let series = sampling.sampled(original, width: Double(size.width), domain: start...end)
                 if kind.seriesStyle == .bars {
                     for point in series.points {
                         let value = point.value, baseline = y(0)
@@ -94,6 +98,12 @@ private enum ChartWindow: String, CaseIterable { case day = "全天", sixHours =
 
 struct MetricDetailView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel, kind: MetricKind) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud
+        self.kind = kind
+    }
     let kind: MetricKind
     @State private var selectedTime: Date? = nil
     @State private var window = ChartWindow.day
@@ -457,6 +467,7 @@ private struct DailyMetricChart: View {
 // Cursor movement does not invalidate the static chart. Native chart marks are
 // rebuilt only when data, date range, stress overlay or threshold actually change.
 private struct MetricChartPlot: View, Equatable {
+    @State private var sampling = ChartSamplingCache()
     let series: MetricDaySeries?
     let stress: MetricDaySeries?
     let kind: MetricKind
@@ -470,8 +481,8 @@ private struct MetricChartPlot: View, Equatable {
         left.renderWidth == right.renderWidth && left.series == right.series && left.stress == right.stress && left.kind == right.kind && left.domain == right.domain && left.threshold == right.threshold && left.textScale == right.textScale && left.language == right.language
     }
     var body: some View {
-        let plotted = series?.sampled(width: renderWidth, domain: domain)
-        let stressPlot = stress?.sampled(width: renderWidth, domain: domain)
+        let plotted = series.map { sampling.sampled($0, width: renderWidth, domain: domain) }
+        let stressPlot = stress.map { sampling.sampled($0, width: renderWidth, domain: domain) }
         Chart {
             if let stress = stressPlot {
                 ForEach(stress.points) { point in
@@ -510,6 +521,7 @@ private struct MetricChartPlot: View, Equatable {
         let _ = ChartRenderDiagnostics.built(kind)
         // Compute once per dataset, not once for every mark in every segment.
         let segments = series?.segments ?? []
+        let baseline = chartRange(kind, series: series).lowerBound
         if kind.seriesStyle == .bars {
             ForEach(series?.points ?? []) { point in
                 if let value = point.value {
@@ -530,7 +542,7 @@ private struct MetricChartPlot: View, Equatable {
                             AreaMark(x: .value("时间", point.timestamp), yStart: .value("零", 0), yEnd: .value("读数", value), series: .value("连续段", index))
                                 .foregroundStyle(LinearGradient(colors: [PulseTheme.color(kind).opacity(0.22), PulseTheme.color(kind).opacity(0.02)], startPoint: .top, endPoint: .bottom))
                         } else {
-                            AreaMark(x: .value("时间", point.timestamp), yStart: .value("底", chartRange(kind, series: series).lowerBound), yEnd: .value("读数", value), series: .value("连续段", index))
+                            AreaMark(x: .value("时间", point.timestamp), yStart: .value("底", baseline), yEnd: .value("读数", value), series: .value("连续段", index))
                                 .foregroundStyle(LinearGradient(colors: [PulseTheme.color(kind).opacity(0.14), PulseTheme.color(kind).opacity(0.0)], startPoint: .top, endPoint: .bottom))
                         }
                         LineMark(x: .value("时间", point.timestamp), y: .value("读数", value), series: .value("连续段", index))
