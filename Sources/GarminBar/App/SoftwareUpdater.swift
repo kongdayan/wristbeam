@@ -30,7 +30,7 @@ final class PulseUpdater: ObservableObject {
             AppPreferences.shared.set(repository, forKey: "updateRepository")
         }
     }
-    var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.11" }
+    var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4.0" }
     var displayVersion: String { (Bundle.main.object(forInfoDictionaryKey: "WristBeamReleaseTag") as? String)?.replacingOccurrences(of: "^v", with: "", options: .regularExpression) ?? currentVersion }
     var parsedRepository: PulseRepository? { PulseRepository(repository) }
     // Local package tests exercise the production validation/install path. This

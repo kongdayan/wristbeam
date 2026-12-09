@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-09
+
+- **Precision Titanium Telemetry UI & Fluid Responsive Layout**: Upgrade the macOS visual system with machined metallic borders, anodized dark obsidian and brushed silver light themes, fluid wide-screen layout ceilings (`1680pt` dashboard / `1040pt` settings), automatic 1–5 column scaling, two-tier telemetry + compact KPI cards, hover drill-down affordances, and a streamlined `300pt` display-style popover.
+- **Redesigned Menu Bar, Floating HUD & Metric Selection**: Replace hand-drawn menu bar glyphs with crisp aspect-ratio-preserved SF Symbols (`bolt.batteryblock.fill`, `shoeprints.fill`, `gauge.medium`), redesign the menu popover and compact/detailed floating HUD, and replace the three-column matrix in Metric Selection with a destination-first visual card grid and live menu bar preview.
+- **Multi-Day Metric Trends & Decluttered Pages**: Add 28-day daily summary caching and trend charts across metrics, upgrade HRV detail views, add integrated date stepper and segment controls, and consolidate Device, Account, Sync, Activities, Developer, Updates and About pages with progressive disclosure.
+- **Deep Performance Optimizations**: Eliminate six unconditional child-to-root `objectWillChange` broadcast storms (500 → 0 root invalidations), parallelize cloud health refresh and 28-day backfill (5.4x faster), coalesce overlapping refresh bursts, defer non-critical startup work, and add a nanosecond-validated read-through history cache (185x faster warm reads).
+- **Refreshed Documentation Showcase**: Regenerate all English and Chinese README showcase images (PNG + WebP) from isolated synthetic preview renders.
+
 ## 0.3.11 — 2026-10-30
 
 - Bring the validated macOS beta interface to stable: integrated settings, native controls, keyboard navigation and compact/large-text layouts.

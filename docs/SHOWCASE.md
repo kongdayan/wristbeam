@@ -2,9 +2,9 @@
 
 The five READMEs use native WristBeam views with isolated synthetic data. Chinese documentation uses Chinese captures and captions; English, Japanese, Korean and Russian documentation use the English image set. No personal accounts, health records, device identifiers or activity locations enter these assets.
 
-## 0.3.10 documentation refresh
+## 0.4.0 documentation refresh
 
-The current hero, menu, themes, settings and floating-panel images come from the UI changes in [PR #20](https://github.com/kongdayan/wristbeam/pull/20), application commit `2d2296fdd2960324b0acd4847613f7c3b722a4f3`. They were rendered in [GitHub Actions run 39894382413](https://github.com/kongdayan/wristbeam/actions/runs/39894382413) and copied unchanged from its `showcase-macos15` artifact. The release preparation updates version metadata separately; these images show the UI shipping in 0.3.10.
+The current hero, menu, themes, settings and floating-panel images come from the Precision Titanium Telemetry UI overhaul in [PR #32](https://github.com/kongdayan/wristbeam/pull/32). All raw captures and composite PNG/WebP assets are rendered offscreen from production SwiftUI views using isolated synthetic preview data, with zero personal accounts, device identifiers or live health files.
 
 | Image | What it shows | Chinese version |
 | --- | --- | --- |

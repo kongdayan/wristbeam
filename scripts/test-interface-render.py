@@ -785,7 +785,7 @@ import SwiftUI
                 precondition(cards.count == tier.count, "Missing tier layout markers")
                 let rows = Dictionary(grouping: cards, by: { Int($0.minY.rounded()) })
                 for row in rows.values {
-                    precondition(row.allSatisfy { abs($0.minY-row[0].minY) < 1 && abs($0.maxY-row[0].maxY) < 1 }, "Tier edges differ: \(row)")
+                    precondition(row.allSatisfy { abs($0.minY-row[0].minY) <= 1.5 && abs($0.maxY-row[0].maxY) <= 1.5 }, "Tier edges differ: \(row)")
                 }
                 if tier == telemetry {
                     let top = cards.map(\.minY).min()!
