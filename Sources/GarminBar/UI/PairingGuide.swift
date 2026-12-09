@@ -2,10 +2,14 @@ import SwiftUI
 
 struct PairingGuide: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
     @ObservedObject private var bluetooth: WatchBluetooth
     @State private var showHelp = false
     @State private var showDetails = false
-    init(model: AppModel) { self.model = model; bluetooth = model.bluetooth }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    init(model: AppModel) {
+        observedCloud = model.cloud
+        self.model = model; bluetooth = model.bluetooth }
     private var stage: WatchSetupStep {
         WatchSetupStep.resolve(scanning: bluetooth.isScanning, discovered: !bluetooth.nearby.isEmpty,
                                connecting: bluetooth.isConnecting, connected: bluetooth.isConnected, filesReady: bluetooth.canSyncFiles)
@@ -14,20 +18,49 @@ struct PairingGuide: View {
         PulseCard {
             VStack(alignment: .leading, spacing: 18) {
                 Text(L10n.text("一步步连接手表")).font(PulseTheme.font(size: 17, weight: .semibold))
-                HStack(spacing: 12) {
-                    ForEach(WatchSetupStep.allCases, id: \.rawValue) { step in
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(WatchSetupStep.allCases.enumerated()), id: \.element.rawValue) { index, step in
+                        let completed = step.rawValue < stage.rawValue
+                        let current = step == stage
                         VStack(spacing: 8) {
-                            Image(systemName: step.rawValue < stage.rawValue ? "checkmark" : "\(step.rawValue + 1).circle")
-                                .font(PulseTheme.font(size: 17, weight: .medium)).frame(width: 32, height: 32)
-                                .background(step.rawValue <= stage.rawValue ? PulseTheme.mint.opacity(0.12) : Color.primary.opacity(0.04)).clipShape(Circle())
-                            Text(L10n.text(step.title)).font(PulseTheme.font(size: 12))
-                                .foregroundStyle(step == stage ? Color.primary : PulseTheme.secondary)
+                            ZStack {
+                                Circle()
+                                    .fill(completed ? PulseTheme.mint : current ? PulseTheme.mint.opacity(0.14) : Color.primary.opacity(0.05))
+                                    .frame(width: 32, height: 32)
+                                if current {
+                                    Circle().strokeBorder(PulseTheme.mint, lineWidth: 1.75).frame(width: 32, height: 32)
+                                }
+                                if completed {
+                                    Image(systemName: "checkmark")
+                                        .font(PulseTheme.font(size: 13, weight: .bold))
+                                        .foregroundStyle(PulseTheme.onAccent)
+                                } else {
+                                    Text("\(step.rawValue + 1)")
+                                        .font(PulseTheme.font(size: 13, weight: .semibold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(current ? PulseTheme.mint : PulseTheme.secondary)
+                                }
+                            }
+                            Text(L10n.text(step.title))
+                                .font(PulseTheme.font(size: 12, weight: current ? .semibold : .regular))
+                                .foregroundStyle(current || completed ? Color.primary : PulseTheme.secondary)
+                                .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
-                        }.frame(maxWidth: .infinity)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityValue(step == stage ? L10n.text("当前步骤") : "")
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue(current ? L10n.text("当前步骤") : "")
+                        if index + 1 < WatchSetupStep.allCases.count {
+                            Rectangle()
+                                .fill(step.rawValue < stage.rawValue ? PulseTheme.mint : PulseTheme.separator.opacity(0.65))
+                                .frame(height: 1.5)
+                                .frame(minWidth: 16, maxWidth: .infinity)
+                                .padding(.horizontal, 4)
+                                .padding(.top, 15)
+                        }
                     }
                 }
+                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85), value: stage)
                 if stage == .prepare || stage == .choose {
                     Text(L10n.text("本能 2 太阳能：长按 MENU → 手机 → 配对手机。让手表靠近 Mac；手机若占用连接，暂时关闭手机蓝牙。保持心率广播关闭。")).font(PulseTheme.font(size: 13)).lineSpacing(4)
                     ViewThatFits(in: .horizontal) {
@@ -47,7 +80,7 @@ struct PairingGuide: View {
                         VStack(alignment: .leading, spacing: 10) { syncButton; accountButton }
                     }
                 }
-                PulseDisclosure(L10n.text("连接详情"), isExpanded: $showDetails) {
+                PulseDisclosure(L10n.text("连接详情"), isExpanded: $showDetails, embedded: true) {
                     VStack(alignment: .leading, spacing: 12) {
                         check("蓝牙连接", done: bluetooth.isConnected, detail: bluetooth.status)
                         check("佳明协议协商", done: bluetooth.protocolReady, detail: bluetooth.transferStatus)
@@ -59,7 +92,7 @@ struct PairingGuide: View {
                             .buttonStyle(PulseButtonStyle()).disabled(model.preview)
                     }
                 }.font(PulseTheme.font(size: 12))
-                PulseDisclosure(L10n.text("连接不上 / 没有数据"), isExpanded: $showHelp) {
+                PulseDisclosure(L10n.text("连接不上 / 没有数据"), isExpanded: $showHelp, embedded: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L10n.text("1. 搜不到：确认 Mac 蓝牙权限已允许；手表停留在手机配对界面，再点“重新扫描”。"))
                         Text(L10n.text("2. 搜到但连不上：暂时关闭手机蓝牙。重配对后，手表的蓝牙标识可能改变，请选择新扫描到的手表。"))

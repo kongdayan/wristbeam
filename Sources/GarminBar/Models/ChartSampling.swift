@@ -37,3 +37,27 @@ extension MetricDaySeries {
         return result
     }
 }
+
+/// Bounded, exact-value cache. A corrected middle point invalidates even when the
+/// provider leaves refreshedAt and point count unchanged. Safe for Canvas callbacks.
+final class ChartSamplingCache {
+    private struct Entry {
+        var source: MetricDaySeries
+        var width: Double
+        var domain: ClosedRange<Date>
+        var result: MetricDaySeries
+    }
+    private let lock = NSLock()
+    private var entries: [Entry] = []
+    func sampled(_ source: MetricDaySeries, width: Double, domain: ClosedRange<Date>) -> MetricDaySeries {
+        lock.lock(); defer { lock.unlock() }
+        if let index = entries.firstIndex(where: { $0.width == width && $0.domain == domain && $0.source == source }) {
+            let entry = entries.remove(at: index); entries.append(entry)
+            return entry.result
+        }
+        let result = source.sampled(width: width, domain: domain)
+        entries.append(Entry(source: source, width: width, domain: domain, result: result))
+        if entries.count > 8 { entries.removeFirst() }
+        return result
+    }
+}

@@ -2,22 +2,29 @@ import SwiftUI
 
 /// Native-sized grouped rows, independently implemented for WristBeam settings.
 struct PreferenceBlock<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let title: String
     @ViewBuilder var content: () -> Content
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
     var body: some View {
-        VStack(alignment:.leading,spacing:9) {
-            Text(L10n.text(title)).font(PulseTheme.font(size:12,weight:.semibold)).padding(.leading,3)
+        VStack(alignment:.leading,spacing:8) {
+            Text(L10n.text(title))
+                .font(PulseTheme.font(size:12,weight:.semibold))
+                .foregroundStyle(PulseTheme.secondary)
+                .padding(.leading,4)
             VStack(alignment:.leading,spacing:0,content:content)
                 .frame(maxWidth:.infinity,alignment:.leading)
-                .background(PulseTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius:11))
-                .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(.primary.opacity(0.07)).allowsHitTesting(false))
+                .background(PulseTheme.surface, in: shape)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(contrast == .increased ? Color.primary : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
         }
     }
 }
 struct PreferenceLine<Control: View>: View {
     let title: String
     var note = ""
+    var showDivider = true
     @ViewBuilder var control: () -> Control
     var body: some View {
         PreferenceRowLayout {
@@ -25,9 +32,13 @@ struct PreferenceLine<Control: View>: View {
             control().accessibilityLabel(L10n.text(title))
         }
         .controlSize(.regular).font(PulseTheme.font(size:12)).tint(PulseTheme.mint)
-        .padding(.horizontal,15).padding(.vertical,13)
-        .frame(minHeight:50)
-        .overlay(alignment:.bottom) { Rectangle().fill(.primary.opacity(0.06)).frame(height:0.5).padding(.horizontal,15).allowsHitTesting(false) }
+        .padding(.horizontal,14).padding(.vertical,10)
+        .frame(minHeight:42)
+        .overlay(alignment:.bottom) {
+            if showDivider {
+                Rectangle().fill(PulseTheme.separator.opacity(0.55)).frame(height:0.5).padding(.horizontal,14).allowsHitTesting(false)
+            }
+        }
     }
     private var label: some View {
         VStack(alignment:.leading,spacing:4) {

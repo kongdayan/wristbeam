@@ -96,6 +96,7 @@
 		C9243E901943838EEEEB972F /* HRVViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728CD6B4F3DE5B50A5C1AE82 /* HRVViews.swift */; };
 		CBF63CB506E05630BC83544C /* MetricFreshness.swift in Sources */ = {isa = PBXBuildFile; fileRef = B64A3D7F5D6E513479A2C067 /* MetricFreshness.swift */; };
 		CD4E0D69D2B3BA664857E9B0 /* WatchBluetooth.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6E1802A80614116E71B085 /* WatchBluetooth.swift */; };
+		CF63F271599C309472810CE4 /* GarminDailySummaryHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CCA05BEF4BCDCB3DBE8C7B /* GarminDailySummaryHistory.swift */; };
 		CFE7F65B0B302D823EB3135F /* CompactViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C9F9D43C690A9CF38B09F93 /* CompactViews.swift */; };
 		CFE88F410F13FD7F6925D1B0 /* GFDICoreIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAC91237198046C71548B0A /* GFDICoreIdentity.swift */; };
 		D51551B6234ACE6599922D93 /* GarminDailySeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710743E4633786864C240414 /* GarminDailySeries.swift */; };
@@ -191,6 +192,7 @@
 		710743E4633786864C240414 /* GarminDailySeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminDailySeries.swift; sourceTree = "<group>"; };
 		728CD6B4F3DE5B50A5C1AE82 /* HRVViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVViews.swift; sourceTree = "<group>"; };
 		73417F9F09F145ED7CB9A894 /* DeveloperProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperProtocol.swift; sourceTree = "<group>"; };
+		74CCA05BEF4BCDCB3DBE8C7B /* GarminDailySummaryHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminDailySummaryHistory.swift; sourceTree = "<group>"; };
 		771947003FAF57AB0DF4666E /* GarminPulseWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminPulseWidget.swift; sourceTree = "<group>"; };
 		7A2730CD2DB9BCB05F900DB1 /* AppHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppHistory.swift; sourceTree = "<group>"; };
 		7AC2417D79A5A516EFCD4843 /* PreferenceComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceComponents.swift; sourceTree = "<group>"; };
@@ -321,6 +323,7 @@
 				FB678CE0A78BCD6BBD5B15FC /* GarminChinaCloud.swift */,
 				A0CA653FBDE6CE33E4229619 /* GarminCloudModels.swift */,
 				710743E4633786864C240414 /* GarminDailySeries.swift */,
+				74CCA05BEF4BCDCB3DBE8C7B /* GarminDailySummaryHistory.swift */,
 				7EEEF67C42548DE6F1DE453C /* GarminFITFileClassifier.swift */,
 				94430862DC1AA4AC270CF11E /* GarminHealthMetrics.swift */,
 				0504F2386FDBC6B80DFC411C /* GarminHRV.swift */,
@@ -612,6 +615,7 @@
 				A59B3505A975EF75A8DB39D7 /* GarminChinaCloud.swift in Sources */,
 				69F3E298410A32C4066253BC /* GarminCloudModels.swift in Sources */,
 				D51551B6234ACE6599922D93 /* GarminDailySeries.swift in Sources */,
+				CF63F271599C309472810CE4 /* GarminDailySummaryHistory.swift in Sources */,
 				C0F2A0415CF1DDC515F1B58C /* GarminFITFileClassifier.swift in Sources */,
 				111A61A1E10F662C32A5C741 /* GarminHRV.swift in Sources */,
 				E6E570B7C61BBBD04CD81D4C /* GarminHealthMetrics.swift in Sources */,
@@ -705,7 +709,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -719,7 +723,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.3.11;
+				MARKETING_VERSION = 0.4.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -845,7 +849,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -865,7 +869,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.3.11;
+				MARKETING_VERSION = 0.4.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

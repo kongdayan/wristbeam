@@ -10,6 +10,8 @@ private struct StorageFooterSizeKey: PreferenceKey {
 
 struct LocalStorageSheet: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
     @Environment(\.dismiss) private var dismiss
     @State private var plan: LocalStoragePlan?
     @State private var checking = false
@@ -22,6 +24,7 @@ struct LocalStorageSheet: View {
     var onFooterLayout: ((CGSize) -> Void)?
     init(model: AppModel, previewPlan: LocalStoragePlan? = nil, previewMessage: String? = nil, previewFinished: Bool = false,
          onFooterLayout: ((CGSize) -> Void)? = nil) {
+        observedCloud = model.cloud; observedUploads = model.uploads
         precondition(PulseRuntime.isPreview || (previewPlan == nil && previewMessage == nil && !previewFinished))
         self.model = model
         _plan = State(initialValue:previewPlan)

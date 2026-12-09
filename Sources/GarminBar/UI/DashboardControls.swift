@@ -2,6 +2,10 @@ import SwiftUI
 
 struct WatchBatteryBadge: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth
+    }
     private var sample: MetricSample? {
         guard let sample = model.metrics[.watchBattery], sample.value.isFinite, (0...100).contains(sample.value) else { return nil }
         return sample
@@ -33,113 +37,79 @@ struct WatchBatteryBadge: View {
 
 struct DashboardConnectionStatus: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    @ObservedObject private var observedUploads: GarminUploadQueue
+    init(model: AppModel) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud; observedUploads = model.uploads
+    }
+    @Environment(\.colorScheme) private var colorScheme
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
     var body: some View {
         HStack(spacing: 4) {
             Button { model.page = .watch } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: "applewatch")
                     Text(L10n.text(model.workflow.connectionTitle))
                     WatchBatteryBadge(model: model)
                     StatusDot(active: model.bluetooth.isConnected)
-                }.padding(.vertical, 5).padding(.horizontal, 3).contentShape(Rectangle())
+                }.padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }.help(L10n.text(model.bluetooth.status))
-            Divider().frame(height: 16).padding(.horizontal, 4)
+            Divider().frame(height: 14).padding(.horizontal, 2)
             Button { model.page = .account } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: model.workflow.accountSymbol)
                     Text(L10n.text(model.workflow.accountTitle))
                     StatusDot(active: model.workflow.cloudActive)
-                }.padding(.vertical, 5).padding(.horizontal, 3).contentShape(Rectangle())
+                }.padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
             }.help(L10n.text(model.cloud.region.title))
         }.fixedSize(horizontal: true, vertical: false)
             .buttonStyle(PulseRowButtonStyle()).font(PulseTheme.font(size: 11, weight: .medium))
-            .padding(8).background(PulseTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.primary.opacity(0.07)))
+            .padding(4).background(PulseTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 struct DashboardStylePanel: View {
     @ObservedObject var model: AppModel
-    @State private var search = ""
-    @State private var expanded = Set(MetricCategory.allCases)
-    private var available: [MetricKind] {
-        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)) }
-    }
+    var onManage: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-            Text(L10n.text("显示样式")).font(PulseTheme.font(size: 18, weight: .semibold))
             HStack {
-                Text(L10n.text("每行"))
-                PulseMenuPicker("每行", selection: $model.dashboardColumns,
-                    choices: [.init(L10n.text("自动适应"), 0)] + (1...4).map { .init(L10n.text("\($0) 张卡片"), $0) })
+                Text(L10n.text("显示样式")).font(PulseTheme.font(size: 16, weight: .semibold))
+                Spacer()
+                Text("\(model.dashboardVisibleMetrics.count) / \(model.availableMetricKinds.count)")
+                    .font(PulseTheme.font(size: 10, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(PulseTheme.mint)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(PulseTheme.mint.opacity(0.10), in: Capsule())
+                    .accessibilityLabel(L10n.format("已选 {0} / 可用 {1}", String(model.dashboardVisibleMetrics.count), String(model.availableMetricKinds.count)))
             }
-            Picker(L10n.text("卡片"), selection: $model.cardSize) {
-                ForEach(PulseCardSize.allCases) { Text(L10n.text($0.title)).tag($0) }
-            }.pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.text("每行列数")).foregroundStyle(PulseTheme.secondary)
+                PulseSegmentBar(options: [(0, L10n.text("自动")), (2, "2"), (3, "3"), (4, "4")], selection: $model.dashboardColumns)
+                    .accessibilityLabel(L10n.text("每行列数"))
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.text("卡片尺寸")).foregroundStyle(PulseTheme.secondary)
+                PulseSegmentBar(options: PulseCardSize.allCases.map { ($0, $0.title) }, selection: $model.cardSize)
+                    .accessibilityLabel(L10n.text("卡片尺寸"))
+            }
             Toggle(L10n.text("按类别分组"), isOn: $model.dashboardGrouped).toggleStyle(.switch)
-            Text(L10n.text("前三项为重点指标；其余按类别显示。关闭分组可自由排序。"))
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
             Divider()
-            HStack {
-                Text(L10n.text("看板指标")).font(PulseTheme.font(size: 13, weight: .semibold))
-                Spacer()
-                Text("\(model.dashboardVisibleMetrics.count) / \(model.availableMetricKinds.count)").foregroundStyle(PulseTheme.secondary)
-            }
-            PulseFlowLayout {
-                Button(L10n.text("全选")) { model.dashboardMetrics.formUnion(model.availableMetricKinds) }
-                Button(L10n.text("基础选择")) { model.dashboardMetrics = DashboardSharing.basicMetrics.intersection(model.availableMetricKinds) }
-                Button(L10n.text("全取消")) { model.dashboardMetrics = [] }
-            }.buttonStyle(PulseButtonStyle()).controlSize(.small)
-            TextField(L10n.text("搜索指标"), text: $search).textFieldStyle(.roundedBorder)
-            Group {
-                VStack(spacing: 6) {
-                    ForEach(MetricCategory.allCases) { category in
-                        let items = available.filter { $0.category == category }
-                        if !items.isEmpty {
-                            VStack(spacing: 5) {
-                                HStack {
-                                    Button {
-                                        if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
-                                    } label: {
-                                        HStack {
-                                            Image(systemName: expanded.contains(category) ? "chevron.down" : "chevron.right").frame(width: 14)
-                                            Text(category.title); Spacer()
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(PulseRowButtonStyle())
-                                    Button(L10n.text(items.allSatisfy { model.dashboardMetrics.contains($0) } ? "全取消" : "全选")) {
-                                        model.select(items, enabled: !items.allSatisfy { model.dashboardMetrics.contains($0) }, destination: .dashboard)
-                                    }.buttonStyle(.borderless)
-                                }.font(PulseTheme.font(size: 12, weight: .semibold)).padding(.vertical, 7)
-                                if expanded.contains(category) || !search.isEmpty {
-                                    ForEach(items) { kind in
-                                        Toggle(isOn: Binding(get: { model.dashboardMetrics.contains(kind) }, set: {
-                                            model.select([kind], enabled: $0, destination: .dashboard)
-                                        })) {
-                                            HStack(spacing: 9) {
-                                                MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)).frame(width: 19).accessibilityHidden(true)
-                                                Text(kind.title).fixedSize(horizontal: false, vertical: true); Spacer()
-                                            }
-                                        }.toggleStyle(.checkbox).padding(.vertical, 6)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Text(L10n.text("拖动卡片调整顺序；点击卡片进入全天图表和原始时间记录。"))
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-            Divider()
-            HStack {
-                Text(L10n.text("刷新同步指标")).font(PulseTheme.font(size: 12))
-                Spacer()
-                Button { model.refreshMetricsNow() } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(model.preview || model.isRefreshingHealth).accessibilityLabel(L10n.text("刷新同步指标"))
-            }
-        }.padding(22)
-        }.frame(width: 370, height: 640).background(PulseTheme.background)
-            .font(PulseTheme.font(size: 13)).controlSize(.regular).buttonStyle(PulseButtonStyle())
+            Button {
+                dismiss()
+                if let onManage { onManage() } else { model.openSettings(.metricSelection) }
+            } label: {
+                HStack {
+                    Label(L10n.text("管理显示指标…"), systemImage: "checklist")
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(PulseTheme.font(size: 10, weight: .semibold))
+                }.frame(minHeight: 28).contentShape(Rectangle())
+            }.buttonStyle(PulseRowButtonStyle())
+        }.padding(18).frame(width: 300).background(PulseTheme.background)
+            .font(PulseTheme.font(size: 12)).controlSize(.small)
             .preferredColorScheme(model.preferredColorScheme)
     }
 }

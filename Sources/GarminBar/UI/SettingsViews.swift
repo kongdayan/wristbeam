@@ -13,35 +13,44 @@ struct SettingsRootView: View {
     @ObservedObject var model: AppModel
     var onLayout: (([String: CGRect]) -> Void)? = nil
     @State private var columns: NavigationSplitViewVisibility = .all
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Image(systemName: "waveform.path.ecg").font(PulseTheme.font(size: 25)).foregroundStyle(PulseTheme.mint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("腕映")).font(PulseTheme.font(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("app-brand")
-                            .background { if onLayout != nil { recordBounds("app-brand") } }
-                        Text(L10n.text("腕上健康，桌面可见。")).font(PulseTheme.font(size: 9, weight: .medium)).foregroundStyle(PulseTheme.secondary)
-                    }
-                }.padding(.top, 12)
-                sidebarNavigation
-                VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(PulseTheme.font(size: 16, weight: .semibold))
+                        .foregroundStyle(PulseTheme.mint)
+                        .frame(width: 28, height: 28)
+                        .background(PulseTheme.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Text(L10n.text("腕映"))
+                        .font(PulseTheme.font(size: 16, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("app-brand")
+                        .background { if onLayout != nil { recordBounds("app-brand") } }
+                    Spacer(minLength: 4)
                     Button { model.onShowMenu?() } label: {
-                        sidebarAction("打开菜单栏", symbol: "menubar.rectangle")
+                        Image(systemName: "menubar.rectangle")
+                            .font(PulseTheme.font(size: 13, weight: .medium))
+                            .foregroundStyle(PulseTheme.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
-                }.buttonStyle(PulseRowButtonStyle())
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack { StatusDot(active: model.bluetooth.isConnected); Text(L10n.text(model.workflow.connectionTitle)) }
-                    HStack { StatusDot(active: model.workflow.cloudActive); Text(L10n.text(model.workflow.accountTitle)) }
-                }.font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
-                .padding(.bottom, 14)
-            }.padding(.horizontal, 18).frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.025))
-                .navigationSplitViewColumnWidth(min: 210 * sidebarScale, ideal: 230 * sidebarScale, max: 320)
+                    .buttonStyle(PulseRowButtonStyle())
+                    .help(L10n.text("打开菜单栏"))
+                    .accessibilityLabel(L10n.text("打开菜单栏"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+                sidebarNavigation
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationSplitViewColumnWidth(min: 196 * sidebarScale, ideal: 216 * sidebarScale, max: 280)
         } detail: {
             ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: PulseTheme.sectionSpacing) {
+                VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
                     if let kind = model.detailMetric {
                         if kind.isOvernightHRV { HRVDetailView(model: model, kind: kind) } else { MetricDetailView(model: model, kind: kind) }
                     } else {
@@ -57,8 +66,11 @@ struct SettingsRootView: View {
                     }
                     }
                 }.id("settings-top").frame(maxWidth: contentMaximumWidth, alignment: .leading)
+                    .background { if onLayout != nil { recordBounds("page-content") } }
                     .padding(PulseLayout.pageInset)
-                    .frame(maxWidth: .infinity, alignment: model.page.isSettings || model.page == .overview || model.page == .connectIQ ? .center : .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.page)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.detailMetric)
                     .background(ScrollPositionKeeper(positions: model.scrollPositions, key: model.mainScrollKey))
             }.id(model.mainScrollKey)
             .onChange(of: model.activityBrowsing) { _ in
@@ -75,10 +87,9 @@ struct SettingsRootView: View {
             .onPreferenceChange(PulseLayoutBoundsKey.self) { onLayout?($0) }
     }
     private var contentMaximumWidth: CGFloat {
-        if model.page.isSettings { return 780 }
-        if model.page == .overview && model.detailMetric == nil { return PulseLayout.dashboardMaximumWidth }
-        if model.page == .connectIQ { return PulseLayout.dashboardMaximumWidth }
-        return .infinity
+        if model.detailMetric != nil { return PulseLayout.dashboardMaximumWidth }
+        if model.page == .overview || model.page == .connectIQ || model.page == .activities { return PulseLayout.dashboardMaximumWidth }
+        return PulseLayout.contentMaximumWidth
     }
     private var sidebarNavigation: some View {
         ScrollViewReader { sidebar in
@@ -125,7 +136,7 @@ struct SettingsRootView: View {
     }
     private var pageHeader: some View {
         Text(L10n.text(model.page == .settings ? "常规设置" : model.page.title))
-            .font(PulseTheme.font(size: 27, weight: .semibold))
+            .font(PulseTheme.font(size: 24, weight: .semibold))
             .accessibilityIdentifier("page-title")
             .background { if onLayout != nil { recordBounds("page-title") } }
     }
@@ -139,31 +150,42 @@ struct SettingsRootView: View {
 
 struct OverviewPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedBluetooth: WatchBluetooth
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel, onLayout: (([String: CGRect]) -> Void)? = nil) {
+        self.model = model; observedBluetooth = model.bluetooth; observedCloud = model.cloud
+        self.onLayout = onLayout
+    }
     var onLayout: (([String: CGRect]) -> Void)? = nil
     @State private var showStyle = false
     @State private var shareRequest: DashboardShareRequest?
     @State private var contentWidth: CGFloat = 0
     private func columns(for metrics: [MetricKind]) -> [GridItem] {
         let minimum = model.cardSize.minimumWidth * max(1, model.fontScale / 1.15)
-        let count = MetricLayout.columnCount(width: contentWidth, minimum: minimum, preferred: model.dashboardColumns)
+        let count = MetricLayout.columnCount(width: contentWidth, minimum: minimum, preferred: model.dashboardColumns, spacing: PulseLayout.groupGap)
         return Array(repeating: GridItem(.flexible(), spacing: PulseLayout.groupGap, alignment: .top), count: max(1, min(count, metrics.count)))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
-            VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center) { title; Spacer(minLength: 12); DashboardConnectionStatus(model: model) }
-                VStack(alignment: .leading, spacing: 12) { title; DashboardConnectionStatus(model: model) }
+                HStack(spacing: 16) {
+                    commandHeading
+                    Spacer(minLength: 8)
+                    DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }
+                    dashboardActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    commandHeading
+                    ViewThatFits(in: .horizontal) {
+                        HStack { DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }; Spacer(minLength: 8); dashboardActions.fixedSize() }
+                        VStack(alignment: .leading, spacing: 8) { DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }; dashboardActions }
+                    }
+                }
             }
             if !model.storageIssues.isEmpty {
                 Button { model.openSettings(.sync) } label: {
                     Label(L10n.text("本地保存或读取异常"), systemImage: "exclamationmark.triangle")
                 }.buttonStyle(PulseButtonStyle()).tint(.orange)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { refreshStatus; Spacer(minLength: 8); dashboardActions }
-                VStack(alignment: .leading, spacing: 12) { refreshStatus; dashboardActions }
-            }
             }
             if model.preview && model.previewSetup {
                 Button(L10n.text("加载演示数据")) { model.previewSetup = false; model.enablePreview() }.buttonStyle(PulseButtonStyle())
@@ -171,23 +193,28 @@ struct OverviewPage: View {
             if (!model.preview || model.previewSetup) && !model.bluetooth.sessionActivated && !model.bluetooth.isConnected && model.availableMetricKinds.isEmpty && !model.cloud.isAuthenticated { FirstConnectionGuide(model: model) }
             if model.dashboardGrouped {
                 ForEach(MetricLayout.dashboardSections(model.dashboardVisibleMetrics)) { section in
-                    VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: PulseLayout.itemGap) {
-                            Text(section.title).font(PulseTheme.font(size: 16, weight: .semibold))
-                            Text("\(section.metrics.count)").font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            Text(section.title).font(PulseTheme.font(size: 14, weight: .semibold)).foregroundStyle(PulseTheme.secondary)
+                            Text("\(section.metrics.count)")
+                                .font(PulseTheme.font(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(section.id == "focus" ? PulseTheme.mint : PulseTheme.secondary)
+                                .padding(.horizontal, 6).padding(.vertical, 1.5)
+                                .background((section.id == "focus" ? PulseTheme.mint : Color.primary).opacity(0.08), in: Capsule())
                             Spacer(minLength: 0)
                         }.accessibilityAddTraits(.isHeader)
-                        metricGrid(section.metrics, emphasized: section.id == "focus")
+                        metricTiers(section.metrics, emphasized: section.id == "focus")
                     }
                 }
             } else {
-                metricGrid(model.dashboardVisibleMetrics)
+                metricTiers(model.dashboardVisibleMetrics)
             }
             if model.dashboardVisibleMetrics.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "square.grid.2x2").font(.largeTitle)
-                    Text(L10n.text(model.availableMetricKinds.isEmpty ? "正在等候手表或账户数据；连接后显示可用指标。" : "在“显示样式”中选择要展示的指标。"))
-                    Button(L10n.text("显示样式")) { showStyle = true }
+                    Text(L10n.text(model.availableMetricKinds.isEmpty ? "正在等候手表或账户数据；连接后显示可用指标。" : "选择要展示的指标。"))
+                    Button(L10n.text("管理显示指标…")) { model.openSettings(.metricSelection) }
                 }.foregroundStyle(PulseTheme.secondary).frame(maxWidth: .infinity).padding(30)
             }
         }.background {
@@ -196,6 +223,14 @@ struct OverviewPage: View {
                     .onChange(of: proxy.size.width) { contentWidth = $0 }
             }
         }.sheet(item: $shareRequest) { request in DashboardShareSheet(model: model, request: request) }
+    }
+    private func metricTiers(_ metrics: [MetricKind], emphasized: Bool = false) -> some View {
+        let telemetry = metrics.filter { MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+        let tiles = metrics.filter { !MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+        return VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
+            if !telemetry.isEmpty { metricGrid(telemetry, emphasized: emphasized) }
+            if !tiles.isEmpty { metricGrid(tiles, emphasized: emphasized) }
+        }
     }
     private func metricGrid(_ metrics: [MetricKind], emphasized: Bool = false) -> some View {
         let gridColumns = columns(for: metrics)
@@ -226,15 +261,15 @@ struct OverviewPage: View {
                         }
                     }
             }
-        }.frame(maxWidth: CGFloat(gridColumns.count) * PulseLayout.metricMaximumWidth * max(1, model.fontScale / 1.15)
-            + CGFloat(gridColumns.count - 1) * PulseLayout.groupGap, alignment: .leading)
+        }.frame(maxWidth: metrics.count == 1 ? PulseLayout.metricMaximumWidth : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
     private var refreshStatus: some View {
         HStack(spacing: 8) {
             if model.isRefreshingHealth { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新健康数据…")) }
             Text(L10n.text(model.preview ? "演示数据 · 用于功能展示" : model.healthStatus))
-                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
+                .help(L10n.text(model.healthStatus))
         }
     }
     private var dashboardActions: some View {
@@ -245,14 +280,29 @@ struct OverviewPage: View {
             Button { shareRequest = DashboardShareRequest(kinds: model.dashboardVisibleMetrics) } label: { Label(L10n.text("分享"), systemImage: "square.and.arrow.up") }
                 .disabled(model.dashboardVisibleMetrics.isEmpty)
             Button { showStyle.toggle() } label: { Label(L10n.text("显示样式"), systemImage: "slider.horizontal.3") }
-                .popover(isPresented: $showStyle, arrowEdge: .bottom) { DashboardStylePanel(model: model) }
-        }.buttonStyle(PulseButtonStyle()).controlSize(.regular)
+                .popover(isPresented: $showStyle, arrowEdge: .bottom) { DashboardStylePanel(model: model, onManage: { showStyle = false; model.openSettings(.metricSelection) }) }
+        }.buttonStyle(PulseButtonStyle(compact: true)).controlSize(.small)
+            .background { recordDashboardBounds("dashboard-actions") }
+    }
+    private var commandHeading: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { title; refreshStatus }.fixedSize()
+            VStack(alignment: .leading, spacing: 6) { title; refreshStatus }
+        }.background { recordDashboardBounds("dashboard-heading") }
+    }
+    @ViewBuilder private func recordDashboardBounds(_ identifier: String) -> some View {
+        if onLayout != nil {
+            GeometryReader { proxy in
+                Color.clear.preference(key: PulseLayoutBoundsKey.self, value: [identifier: proxy.frame(in: .named("wristbeam-main-content"))])
+            }
+        }
     }
     private var title: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 27, weight: .semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 20, weight: .semibold))
             Text(Date(), format: .dateTime.month().day().weekday())
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                .lineLimit(1)
         }
     }
 }
@@ -260,19 +310,15 @@ struct OverviewPage: View {
 struct DevicePage: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Picker(L10n.text("设备"), selection: Binding(get: { model.page == .account ? AppPage.account : .watch }, set: { model.page = $0 })) {
-                Text(L10n.text("连接")).tag(AppPage.watch)
-                Text(L10n.text("设备账号")).tag(AppPage.account)
-            }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
+            PulseSegmentBar(
+                options: [
+                    (AppPage.watch, L10n.text("连接")),
+                    (AppPage.account, L10n.text("设备账号"))
+                ],
+                selection: Binding(get: { model.page == .account ? AppPage.account : .watch }, set: { model.page = $0 })
+            )
             if model.page == .account {
-                PulseCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(L10n.text("当前设备平台：Garmin（佳明）"), systemImage: "applewatch").font(PulseTheme.font(size: 15, weight: .semibold))
-                        Text(L10n.text("账号由设备平台决定。当前佳明设备使用佳明中国或国际账号。"))
-                            .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
-                    }
-                }
                 AccountPage(model: model)
             } else { WatchPage(model: model) }
         }
@@ -286,29 +332,28 @@ struct WatchPage: View {
     @State private var showDiagnostics = false
     @State private var showForgetConfirmation = false
     init(model: AppModel) { self.model = model; bluetooth = model.bluetooth }
+    private var hasSummaryCard: Bool {
+        bluetooth.hasSavedWatch || bluetooth.isConnected || bluetooth.isConnecting
+    }
+    private var showsPairingDisclosure: Bool {
+        (bluetooth.hasSavedWatch || bluetooth.canSyncFiles) && !bluetooth.isScanning && !bluetooth.isConnecting
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 19) {
-            if bluetooth.hasSavedWatch || bluetooth.isConnected || bluetooth.isConnecting {
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
+            if hasSummaryCard {
                 connectionSummary
             }
-            if bluetooth.access != .allowed || !bluetooth.sessionActivated || bluetooth.managerState == 4 {
+            if !hasSummaryCard && (bluetooth.access != .allowed || bluetooth.managerState == 4) {
                 BluetoothPermissionGuide(bluetooth: bluetooth)
             }
-            if (bluetooth.hasSavedWatch || bluetooth.canSyncFiles) && !bluetooth.isScanning && !bluetooth.isConnecting {
-                PulseDisclosure(L10n.text("配对与连接帮助"), isExpanded: $showPairing) {
-                    PairingGuide(model: model).padding(.top, 10)
-                }.font(PulseTheme.font(size: 13)).padding(.horizontal, 5)
-            } else { PairingGuide(model: model) }
+            if !showsPairingDisclosure {
+                PairingGuide(model: model)
+            }
             if !bluetooth.nearby.isEmpty && (!bluetooth.isConnected || bluetooth.isScanning) {
                 nearbyDevices
             }
-            PulseDisclosure(L10n.text("连接设置")) {
-                BackgroundConnectionGuide(bluetooth: bluetooth)
-            }.font(PulseTheme.font(size: 13))
             WatchWeatherCard(weather: model.weather, preview: model.preview)
-            PulseDisclosure(L10n.text("诊断与高级选项"), isExpanded: $showDiagnostics) {
-                diagnostics
-            }.font(PulseTheme.font(size: 13))
+            groupedOptionsCard
         }.confirmationDialog(L10n.text("忘记这只手表？"), isPresented: $showForgetConfirmation, titleVisibility: .visible) {
             Button(L10n.text("忘记软件中的手表"), role: .destructive) { bluetooth.forgetSavedWatch() }
             Button(L10n.text("取消"), role: .cancel) { }
@@ -319,32 +364,124 @@ struct WatchPage: View {
     private var connectionSummary: some View {
         PulseCard {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { StatusDot(active: bluetooth.isConnected); Text(L10n.text(bluetooth.connectionStage(now: model.now).title)).font(PulseTheme.font(size: 13, weight: .medium)); Spacer(); WatchBatteryBadge(model: model) }
-                if bluetooth.isConnected {
-                    Text(L10n.text(bluetooth.connectedName)).font(PulseTheme.font(size: 20, weight: .semibold))
-                }
-                if bluetooth.canSyncFiles {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { receiveButton; syncOptionsButton }
-                        VStack(alignment: .leading, spacing: 10) { receiveButton; syncOptionsButton }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        summaryIdentity
+                        Spacer(minLength: 12)
+                        summaryActions
                     }
-                } else if bluetooth.isConnected && !bluetooth.protocolReady {
-                    Button(L10n.text("重新准备数据通道")) { bluetooth.retryProtocol() }.buttonStyle(PulseButtonStyle())
-                } else if !bluetooth.isConnected && !bluetooth.isConnecting && bluetooth.hasSavedWatch {
-                    Button(L10n.text("重新连接手表")) { bluetooth.reconnectSaved() }
-                        .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
+                    VStack(alignment: .leading, spacing: 12) {
+                        summaryIdentity
+                        summaryActions
+                    }
                 }
-                Text(L10n.text(bluetooth.bluetoothStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                HStack(spacing: 10) {
-                    if bluetooth.isConnected || bluetooth.isConnecting { Button(L10n.text(bluetooth.isConnecting ? "取消连接" : "断开")) { bluetooth.disconnect() }.buttonStyle(PulseButtonStyle()) }
-                    Menu {
-                        Button(L10n.text("忘记软件中的手表"), role: .destructive) { showForgetConfirmation = true }
-                            .disabled(model.preview || !bluetooth.hasSavedWatch)
-                    } label: { Image(systemName: "ellipsis") }
-                        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(L10n.text("设备选项"))
-                    Spacer()
-                    Button(L10n.text("蓝牙设置")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+                if bluetooth.access != .allowed || bluetooth.managerState == 4 {
+                    Divider().overlay(PulseTheme.separator)
+                    inlineBluetoothNotice
                 }
+            }
+        }
+    }
+    private var summaryIdentity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                StatusDot(active: bluetooth.isConnected)
+                Text(L10n.text(bluetooth.isConnected ? bluetooth.connectedName : bluetooth.connectionStage(now: model.now).title))
+                    .font(PulseTheme.font(size: 16, weight: .semibold))
+                WatchBatteryBadge(model: model)
+            }
+            if !bluetooth.bluetoothStatus.isEmpty && bluetooth.bluetoothStatus != "前往设备页面，按引导授权并连接" {
+                Text(L10n.text(bluetooth.bluetoothStatus))
+                    .font(PulseTheme.font(size: 12))
+                    .foregroundStyle(PulseTheme.secondary)
+            }
+        }
+    }
+    private var summaryActions: some View {
+        HStack(spacing: 8) {
+            if bluetooth.canSyncFiles {
+                receiveButton
+            } else if bluetooth.isConnected && !bluetooth.protocolReady {
+                Button(L10n.text("重新准备数据通道")) { bluetooth.retryProtocol() }
+                    .buttonStyle(PulseButtonStyle())
+            } else if !bluetooth.isConnected && !bluetooth.isConnecting && bluetooth.hasSavedWatch {
+                Button(L10n.text("重新连接手表")) { bluetooth.reconnectSaved() }
+                    .buttonStyle(PulseButtonStyle(prominent: true))
+                    .tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent)
+                    .disabled(model.preview)
+            }
+            if bluetooth.isConnecting {
+                Button(L10n.text("取消连接")) { bluetooth.disconnect() }
+                    .buttonStyle(PulseButtonStyle())
+            }
+            Menu {
+                if bluetooth.canSyncFiles {
+                    Button(L10n.text("选择同步方式")) { model.openSettings(.sync) }
+                }
+                if bluetooth.isConnected {
+                    Button(L10n.text("断开")) { bluetooth.disconnect() }
+                }
+                Button(L10n.text("蓝牙设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                }
+                if bluetooth.hasSavedWatch {
+                    Divider()
+                    Button(L10n.text("忘记软件中的手表"), role: .destructive) { showForgetConfirmation = true }
+                        .disabled(model.preview)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(PulseTheme.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(L10n.text("设备选项"))
+        }
+    }
+    private var inlineBluetoothNotice: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: bluetooth.managerState == 4 ? "exclamationmark.triangle.fill" : "lock.shield")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(bluetooth.managerState == 4 ? .orange : PulseTheme.mint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.text(bluetooth.managerState == 4 ? "Mac 蓝牙当前关闭。请在系统蓝牙设置中开启，再返回此页连接。" : bluetooth.access == .denied ? "蓝牙访问已关闭" : "连接前，先允许蓝牙"))
+                    .font(PulseTheme.font(size: 12, weight: .medium))
+                if bluetooth.managerState != 4 {
+                    Text(L10n.text(bluetooth.access == .denied
+                        ? "请打开“系统设置 → 隐私与安全性 → 蓝牙”，允许 WristBeam 访问，再返回此页重试。你仍可登录设备账号查看云端记录。"
+                        : "蓝牙用于查找你选择的手表、接收实时指标和原始文件。点击下方连接按钮后，macOS 才会请求权限；请选择“允许”。"))
+                        .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if bluetooth.access == .denied {
+                Button(L10n.text("打开蓝牙隐私设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+                }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+            } else if bluetooth.managerState == 4 {
+                Button(L10n.text("打开系统蓝牙设置")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+            }
+        }
+    }
+    private var groupedOptionsCard: some View {
+        PulseCard(padding: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                if showsPairingDisclosure {
+                    PulseDisclosure(L10n.text("配对与连接帮助"), isExpanded: $showPairing, embedded: true) {
+                        PairingGuide(model: model).padding(.top, 8)
+                    }.font(PulseTheme.font(size: 13))
+                    Divider().overlay(PulseTheme.separator).padding(.horizontal, 12)
+                }
+                PulseDisclosure(L10n.text("连接设置"), embedded: true) {
+                    BackgroundConnectionGuide(bluetooth: bluetooth)
+                }.font(PulseTheme.font(size: 13))
+                Divider().overlay(PulseTheme.separator).padding(.horizontal, 12)
+                PulseDisclosure(L10n.text("诊断与高级选项"), isExpanded: $showDiagnostics, embedded: true) {
+                    diagnostics
+                }.font(PulseTheme.font(size: 13))
             }
         }
     }
@@ -370,16 +507,15 @@ struct WatchPage: View {
             Toggle(L10n.text("显示其他附近设备"), isOn: $bluetooth.showAllDevices).font(PulseTheme.font(size: 11)).toggleStyle(.checkbox)
             WatchRequestCaptureCard(capture: bluetooth.requestCapture, connected: bluetooth.isConnected, preview: model.preview)
             if bluetooth.isConnected {
-                PulseCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(L10n.text("已发现的指标")).font(PulseTheme.font(size: 13, weight: .semibold))
-                        ForEach(MetricKind.allCases.filter { !$0.isDeviceStatus && $0.definition.service != nil }) { kind in
-                            HStack { MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)); Text(L10n.text(kind.title)); Spacer(); Text(L10n.text(bluetooth.availableMetrics.contains(kind) ? "已收到或已发现" : bluetooth.registeredMetrics.contains(kind) ? "已订阅，等待读数" : "未开放或待检测")).foregroundStyle(PulseTheme.secondary) }.font(PulseTheme.font(size: 12))
-                        }
-                        Divider().overlay(Color.primary.opacity(0.07))
-                        Text(L10n.text(bluetooth.transferStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                        Button(L10n.text("导出连接诊断")) { NSWorkspace.shared.activateFileViewerSelecting([bluetooth.diagnosticsURL()]) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+                    Text(L10n.text("已发现的指标")).font(PulseTheme.font(size: 13, weight: .semibold))
+                    ForEach(MetricKind.allCases.filter { !$0.isDeviceStatus && $0.definition.service != nil }) { kind in
+                        HStack { MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)); Text(L10n.text(kind.title)); Spacer(); Text(L10n.text(bluetooth.availableMetrics.contains(kind) ? "已收到或已发现" : bluetooth.registeredMetrics.contains(kind) ? "已订阅，等待读数" : "未开放或待检测")).foregroundStyle(PulseTheme.secondary) }.font(PulseTheme.font(size: 12))
                     }
+                    Divider().overlay(Color.primary.opacity(0.07))
+                    Text(L10n.text(bluetooth.transferStatus)).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                    Button(L10n.text("导出连接诊断")) { NSWorkspace.shared.activateFileViewerSelecting([bluetooth.diagnosticsURL()]) }.buttonStyle(PulseButtonStyle(compact: true)).font(PulseTheme.font(size: 11))
                 }
             }
         }
@@ -388,92 +524,100 @@ struct WatchPage: View {
         Button(L10n.text("接收手表数据")) { model.syncNow() }
             .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
     }
-    private var syncOptionsButton: some View {
-        Button(L10n.text("选择同步方式")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
-    }
 }
 
 struct AccountPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedUploads: GarminUploadQueue
     @ObservedObject private var cloud: GarminChinaCloud
     @State private var refreshingAccount = false
-    init(model: AppModel) { self.model = model; cloud = model.cloud }
+    init(model: AppModel) {
+        observedUploads = model.uploads
+        self.model = model; cloud = model.cloud }
     var body: some View {
-        VStack(spacing: 19) {
+        VStack(spacing: PulseLayout.sectionGap) {
             PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Toggle(L10n.text("同步到佳明云"), isOn: $model.cloudSyncEnabled).toggleStyle(.switch)
-                    Text(L10n.text(model.cloudSyncEnabled ? "登录后可读取云端记录。暂存文件由你选择上传。" : "仅本地：无需云账号，直接接收手表数据。"))
-                        .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary)
-                    if !model.cloudSyncEnabled {
-                        Button(L10n.text("查看本地暂存与导出")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L10n.text("同步到佳明云")).font(PulseTheme.font(size: 15, weight: .semibold))
+                            Text(L10n.text(model.cloudSyncEnabled ? "登录后可读取云端记录。暂存文件由你选择上传。" : "仅本地：无需云账号，直接接收手表数据。"))
+                                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("", isOn: $model.cloudSyncEnabled).labelsHidden().toggleStyle(.switch)
+                    }
+                    if model.cloudSyncEnabled {
+                        Divider().overlay(PulseTheme.separator)
+                        HStack(alignment: .center, spacing: 12) {
+                            Text(L10n.text("账户区域")).font(PulseTheme.font(size: 13, weight: .medium))
+                            Spacer(minLength: 8)
+                            PulseSegmentBar(
+                                options: GarminRegion.allCases.map { ($0, L10n.text($0.title)) },
+                                selection: Binding(get: { cloud.region }, set: { model.showLogin = false; cloud.switchRegion($0) })
+                            ).disabled(model.uploads.isSyncing)
+                        }
+                    } else {
+                        Button(L10n.text("查看本地暂存与导出")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle(compact: true))
                     }
                 }
             }
             if model.cloudSyncEnabled {
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker(L10n.text("账户区域"), selection: Binding(get: { cloud.region }, set: { model.showLogin = false; cloud.switchRegion($0) })) {
-                        ForEach(GarminRegion.allCases) { Text(L10n.text($0.title)).tag($0) }
-                    }.pickerStyle(.segmented).disabled(model.uploads.isSyncing)
-                    Text(L10n.text("先选择手表绑定的账户区域：中国账户使用佳明中国，其他账户使用国际区。请选择同一个佳明账号，避免文件归属不匹配。"))
-                        .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                }
-            }
-            PulseCard {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Image(systemName: "cloud.fill").font(PulseTheme.font(size: 30)).foregroundStyle(PulseTheme.mint)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(L10n.text(cloud.isAuthenticated ? cloud.accountName : "Garmin Connect · \(cloud.region.title)")).font(PulseTheme.font(size: 16, weight: .semibold))
-                            Text(L10n.text("connect.\(cloud.region.domain)")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                        }
-                        Spacer(); StatusDot(active: cloud.isAuthenticated)
-                    }
-                    Text(L10n.text(cloud.status)).font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).textSelection(.enabled)
-                    if cloud.isAuthenticated {
-                        PulseFlowLayout {
-                            Button(L10n.text(refreshingAccount ? "正在刷新账户…" : "刷新账户")) {
-                                guard !refreshingAccount else { return }
-                                refreshingAccount = true
-                                Task { defer { refreshingAccount = false }; await cloud.refreshAccount() }
-                            }.buttonStyle(PulseButtonStyle()).disabled(refreshingAccount || model.preview || !model.cloudSyncEnabled)
-                            if refreshingAccount { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新账户…")) }
-                            Button(L10n.text("退出账户")) { cloud.logout() }.buttonStyle(PulseButtonStyle(compact: true)).foregroundStyle(PulseTheme.secondary)
-                        }
-                    } else {
-                        Text(L10n.text("点击登录后，在佳明官方页面输入账号、密码和验证码。软件仅保存可续期的授权令牌，不保存密码；上传方式由你在同步记录中选择。"))
-                            .font(PulseTheme.font(size: 13)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                        Button { cloud.prepareLogin(); model.showLogin = true } label: { Label(L10n.text("登录并连接\(cloud.region.title)"), systemImage: "person.crop.circle.badge.checkmark") }
-                            .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
-                    }
-                }
-            }
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L10n.text("登录完成之后")).font(PulseTheme.font(size: 13, weight: .semibold))
-                    Text(L10n.text("先确认下方关联设备与你的手表一致，再到同步记录选择手动或自动上传。退出账户会停止该账户的云访问，本地原始文件继续保留。"))
-                        .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).lineSpacing(4)
-                    Button(L10n.text("前往同步设置")) { model.openSettings(.sync) }.buttonStyle(PulseButtonStyle())
-                    Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.mint)
-                }
-            }
-            if cloud.isAuthenticated {
                 PulseCard {
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(L10n.text("同步设备")).font(PulseTheme.font(size: 13, weight: .semibold))
-                        if !cloud.devices.isEmpty {
-                            PulseMenuPicker("账户关联手表", selection: $cloud.deviceId, choices: cloud.devices.map { .init(L10n.text($0.name), $0.id) })
-                                .onChange(of: cloud.deviceId) { value in model.watchUnitID = value }
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "cloud.fill").font(PulseTheme.font(size: 26)).foregroundStyle(PulseTheme.mint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L10n.text(cloud.isAuthenticated ? cloud.accountName : "Garmin Connect · \(cloud.region.title)")).font(PulseTheme.font(size: 15, weight: .semibold))
+                                Text(L10n.text("connect.\(cloud.region.domain)")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            }
+                            Spacer()
+                            StatusDot(active: cloud.isAuthenticated)
                         }
-                        PulseDisclosure(L10n.text("手动指定设备")) {
-                            TextField(L10n.text("设备编号（连接手表后自动识别）"), text: $model.watchUnitID).textFieldStyle(.roundedBorder)
+                        Text(L10n.text(cloud.status)).font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).textSelection(.enabled)
+                        if cloud.isAuthenticated {
+                            HStack(spacing: 8) {
+                                Button(L10n.text(refreshingAccount ? "正在刷新账户…" : "刷新账户")) {
+                                    guard !refreshingAccount else { return }
+                                    refreshingAccount = true
+                                    Task { defer { refreshingAccount = false }; await cloud.refreshAccount() }
+                                }.buttonStyle(PulseButtonStyle()).disabled(refreshingAccount || model.preview || !model.cloudSyncEnabled)
+                                if refreshingAccount { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新账户…")) }
+                                Button(L10n.text("退出账户")) { cloud.logout() }.buttonStyle(PulseButtonStyle(compact: true)).foregroundStyle(PulseTheme.secondary)
+                                Spacer()
+                                Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).buttonStyle(.plain).font(PulseTheme.font(size: 11, weight: .medium)).foregroundStyle(PulseTheme.mint)
+                            }
+                        } else {
+                            Text(L10n.text("点击登录后，在佳明官方页面输入账号、密码和验证码。软件仅保存可续期的授权令牌，不保存密码；上传方式由你在同步记录中选择。"))
+                                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).lineSpacing(3)
+                            HStack(spacing: 12) {
+                                Button { cloud.prepareLogin(); model.showLogin = true } label: { Label(L10n.text("登录并连接\(cloud.region.title)"), systemImage: "person.crop.circle.badge.checkmark") }
+                                    .buttonStyle(PulseButtonStyle(prominent: true)).tint(PulseTheme.mint).foregroundStyle(PulseTheme.onAccent).disabled(model.preview)
+                                Spacer()
+                                Link(L10n.text("打开\(cloud.region.title)网站 ↗"), destination: cloud.region.portal).buttonStyle(.plain).font(PulseTheme.font(size: 11, weight: .medium)).foregroundStyle(PulseTheme.mint)
+                            }
                         }
-                        Text(L10n.text("\(cloud.devices.count) 台设备已关联当前账户。"))
-                            .font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
                     }
                 }
-            }
+                if cloud.isAuthenticated {
+                    PulseCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(L10n.text("同步设备")).font(PulseTheme.font(size: 14, weight: .semibold))
+                                Spacer()
+                                Text(L10n.text("\(cloud.devices.count) 台设备已关联当前账户。"))
+                                    .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
+                            }
+                            if !cloud.devices.isEmpty {
+                                PulseMenuPicker("账户关联手表", selection: $cloud.deviceId, choices: cloud.devices.map { .init(L10n.text($0.name), $0.id) })
+                                    .onChange(of: cloud.deviceId) { value in model.watchUnitID = value }
+                            }
+                            PulseDisclosure(L10n.text("手动指定设备"), embedded: true) {
+                                TextField(L10n.text("设备编号（连接手表后自动识别）"), text: $model.watchUnitID).textFieldStyle(.roundedBorder)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -482,111 +626,256 @@ struct AccountPage: View {
 struct MetricSelectionPage: View {
     @ObservedObject var model: AppModel
     @State private var search = ""
-    @State private var expanded: Set<MetricCategory> = [.heart, .body, .movement, .solar]
-    private var matching: [MetricKind] {
-        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.category.title.localizedCaseInsensitiveContains(search)) }
+    @FocusState private var searchFocused: Bool
+    private var destination: MetricDestination { model.selectionDestination }
+    private var available: [MetricKind] {
+        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) }
     }
-    private var columnWidth: CGFloat { 82 * min(1.2, model.fontScale) }
+    private var matching: [MetricKind] {
+        available.filter {
+            search.isEmpty
+                || $0.title.localizedCaseInsensitiveContains(search)
+                || $0.category.title.localizedCaseInsensitiveContains(search)
+        }
+    }
+    private var selectedForActive: [MetricKind] {
+        let current = model.selectedMetrics(for: destination)
+        return available.filter { current.contains($0) }
+    }
+    private var destinationOptions: [(MetricDestination, String)] {
+        MetricDestination.allCases.map { dest in
+            let count = available.filter { model.selectedMetrics(for: dest).contains($0) }.count
+            return (dest, "\(L10n.text(dest.title)) · \(count)")
+        }
+    }
     var body: some View {
-        VStack(spacing: 19) {
-            PulseCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(L10n.text("指标与显示位置")).font(PulseTheme.font(size: 16, weight: .semibold))
-                        Spacer()
-                        Button(L10n.text(expanded.count == MetricCategory.allCases.count ? "收起所有组" : "展开所有组")) { expanded = expanded.count == MetricCategory.allCases.count ? [] : Set(MetricCategory.allCases) }.buttonStyle(PulseButtonStyle())
+        VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
+            destinationCard
+            catalogCard
+        }
+    }
+    private var destinationCard: some View {
+        PulseCard {
+            VStack(alignment: .leading, spacing: 14) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        PulseSegmentBar(options: destinationOptions, selection: $model.selectionDestination)
+                        Spacer(minLength: 8)
+                        bulkMenu
                     }
-                    Text(L10n.text("只列出手表已开放或账户已返回的指标。每行分别选择三个位置，选择会自动保存。")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                    TextField(L10n.text("搜索指标或分组"), text: $search).textFieldStyle(.roundedBorder)
-                    HStack(spacing: 0) {
-                        Text(L10n.text("指标")).font(PulseTheme.font(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(MetricDestination.allCases) { destination in
-                            VStack(spacing: 5) {
-                                Text(L10n.text(destination.title)).font(PulseTheme.font(size: 11, weight: .semibold)).lineLimit(1)
-                                Menu {
-                                    Button(L10n.text("全选")) { model.select(matching, enabled: true, destination: destination) }
-                                    Button(L10n.text("全取消")) { model.select(matching, enabled: false, destination: destination) }
-                                } label: { Text(L10n.text("已选 \(matching.filter { model.selectedMetrics(for: destination).contains($0) }.count)")) }
-                                .menuStyle(.borderlessButton).font(PulseTheme.font(size: 10)).fixedSize()
-                            }.frame(width: columnWidth)
-                        }
-                    }.padding(.vertical, 6)
-                    Divider()
-                    if matching.isEmpty {
-                        Text(L10n.text(search.isEmpty ? "连接手表或读取账户数据后，可用指标会出现在这里。" : "没有匹配的可用指标")).foregroundStyle(PulseTheme.secondary).padding(.vertical, 24)
+                    VStack(alignment: .leading, spacing: 10) {
+                        PulseSegmentBar(options: destinationOptions, selection: $model.selectionDestination)
+                        bulkMenu
                     }
-                    ForEach(MetricCategory.allCases.filter { category in matching.contains { $0.category == category } }) { category in
-                        let items = matching.filter { $0.category == category }
-                        let isExpanded = expanded.contains(category) || !search.isEmpty
-                        Button {
-                            if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: category.symbol).frame(width: 22).foregroundStyle(PulseTheme.mint)
-                                Text(L10n.text(category.title)).font(PulseTheme.font(size: 14, weight: .semibold))
-                                Spacer(minLength: 8)
-                                Text(L10n.text("\(items.count) 项")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                                Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(PulseTheme.font(size: 13, weight: .semibold)).frame(width: 25)
-                            }.padding(.vertical, 12).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                                .background(PulseTheme.mint.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 9))
-                        }.buttonStyle(PulseRowButtonStyle()).accessibilityLabel(L10n.text(category.title)).accessibilityValue(isExpanded ? L10n.text("已展开") : L10n.text("已收起"))
-                        if isExpanded {
-                            HStack(spacing: 0) {
-                                Text(L10n.text("整组选取")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                                ForEach(MetricDestination.allCases) { destination in
-                                    let selectedCount = items.filter { model.selectedMetrics(for: destination).contains($0) }.count
-                                    Button { model.select(items, enabled: selectedCount != items.count, destination: destination) } label: {
-                                        Image(systemName: selectedCount == 0 ? "square" : selectedCount == items.count ? "checkmark.square.fill" : "minus.square.fill")
-                                            .font(PulseTheme.font(size: 18)).foregroundStyle(selectedCount == 0 ? PulseTheme.secondary : PulseTheme.mint)
-                                            .frame(width: columnWidth, height: 40).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).help(L10n.format("{0}：整组全选 / 全取消", destination.title))
-                                    .accessibilityLabel(L10n.format("{0} · {1} · 整组选取", category.title, destination.title))
-                                    .accessibilityValue(L10n.text(selectedCount == 0 ? "未选择" : selectedCount == items.count ? "已选择" : "部分选择"))
-                                    .contextMenu {
-                                        Button(L10n.text("全选")) { model.select(items, enabled: true, destination: destination) }
-                                        Button(L10n.text("全取消")) { model.select(items, enabled: false, destination: destination) }
-                                    }
+                }
+                if destination == .menu {
+                    menuBarPreviewStrip
+                }
+                if selectedForActive.isEmpty {
+                    Text(L10n.text("尚未选择指标，点击下方卡片添加。"))
+                        .font(PulseTheme.font(size: 12))
+                        .foregroundStyle(PulseTheme.secondary)
+                } else {
+                    PulseFlowLayout(spacing: 6) {
+                        ForEach(selectedForActive) { kind in
+                            Button {
+                                model.select([kind], enabled: false, destination: destination)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    MetricIcon(kind: kind, size: 13)
+                                        .foregroundStyle(PulseTheme.color(kind))
+                                    Text(L10n.text(kind.title))
+                                        .font(PulseTheme.font(size: 11, weight: .medium))
+                                        .lineLimit(1)
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(PulseTheme.secondary)
                                 }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(PulseTheme.mint.opacity(0.08), in: Capsule())
+                                .overlay(Capsule().strokeBorder(PulseTheme.mint.opacity(0.28), lineWidth: 1))
                             }
-                            ForEach(items) { kind in
-                                HStack(spacing: 0) {
-                                    Button { model.select([kind], enabled: !model.dashboardMetrics.contains(kind), destination: .dashboard) } label: {
-                                        HStack(spacing: 9) {
-                                            MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)).frame(width: 22)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(L10n.text(kind.title)).font(PulseTheme.font(size: 12)).multilineTextAlignment(.leading)
-                                                Text(L10n.text("\(model.display(kind)) \(kind.unit)")).font(PulseTheme.font(size: 11, design: .monospaced)).foregroundStyle(PulseTheme.secondary)
-                                            }
-                                            Spacer(minLength: 4)
-                                        }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).help(L10n.text("点击名称切换健康看板；右侧分别选择显示位置"))
-                                    ForEach(MetricDestination.allCases) { destination in
-                                        Toggle(L10n.text(kind.title), isOn: Binding(get: { model.selectedMetrics(for: destination).contains(kind) }, set: { model.select([kind], enabled: $0, destination: destination) }))
-                                            .labelsHidden().toggleStyle(PulseSelectionToggleStyle()).frame(width: columnWidth)
-                                            .accessibilityLabel(L10n.text("\(kind.title) · \(destination.title)"))
-                                    }
-                                }
-                                Divider().opacity(0.45)
-                            }
-                            if category == .solar {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(L10n.text("日照估算阈值")).font(PulseTheme.font(size: 11))
-                                    PulseMenuPicker("日照估算阈值", selection: $model.sunlightThreshold,
-                                        choices: [1.0, 10, 20, 50, 100].map { .init(L10n.text("太阳能强度 ≥ \(Int($0))%"), $0) })
-                                }
-                                Text(L10n.text("日照时长按有效分钟记录估算；光照记录不能区分室内灯光与户外阳光。")).font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-                            }
+                            .buttonStyle(.plain)
+                            .help(L10n.text("点击移除"))
                         }
                     }
                 }
             }
-
         }
+    }
+    private var bulkMenu: some View {
+        Menu {
+            Button(L10n.text("全选")) { model.select(matching, enabled: true, destination: destination) }
+            Button(L10n.text("全取消")) { model.select(matching, enabled: false, destination: destination) }
+        } label: {
+            Label(L10n.text("批量操作"), systemImage: "ellipsis.circle")
+                .font(PulseTheme.font(size: 12, weight: .medium))
+                .foregroundStyle(PulseTheme.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+    private var menuBarPreviewStrip: some View {
+        HStack(spacing: 12) {
+            Text(L10n.text("菜单栏预览"))
+                .font(PulseTheme.font(size: 11, weight: .medium))
+                .foregroundStyle(PulseTheme.secondary)
+            HStack(spacing: 10) {
+                if selectedForActive.isEmpty {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                } else {
+                    ForEach(Array(selectedForActive.prefix(5))) { kind in
+                        HStack(spacing: 3) {
+                            MetricIcon(kind: kind, size: 13)
+                                .foregroundStyle(.primary)
+                            Text(model.display(kind))
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    if selectedForActive.count > 5 {
+                        Text("+\(selectedForActive.count - 5)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(PulseTheme.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            Spacer(minLength: 0)
+        }
+    }
+    private var catalogCard: some View {
+        PulseCard {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(PulseTheme.secondary)
+                    TextField(L10n.text("搜索指标或分组"), text: $search)
+                        .textFieldStyle(.plain)
+                        .focused($searchFocused)
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(PulseTheme.secondary)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(searchFocused ? PulseTheme.mint.opacity(0.75) : PulseTheme.separator.opacity(0.65), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+
+                if matching.isEmpty {
+                    Text(L10n.text(search.isEmpty ? "连接手表或读取账户数据后，可用指标会出现在这里。" : "没有匹配的可用指标"))
+                        .font(PulseTheme.font(size: 12))
+                        .foregroundStyle(PulseTheme.secondary)
+                        .padding(.vertical, 20)
+                } else {
+                    let categories = MetricCategory.allCases.filter { cat in matching.contains { $0.category == cat } }
+                    ForEach(categories) { category in
+                        let items = matching.filter { $0.category == category }
+                        let selectedCount = items.filter { model.selectedMetrics(for: destination).contains($0) }.count
+                        let allSelected = selectedCount == items.count
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: category.symbol)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(PulseTheme.mint)
+                                Text(L10n.text(category.title))
+                                    .font(PulseTheme.font(size: 13, weight: .semibold))
+                                Text("\(selectedCount)/\(items.count)")
+                                    .font(PulseTheme.font(size: 11, design: .monospaced))
+                                    .foregroundStyle(PulseTheme.secondary)
+                                Spacer()
+                                Button(L10n.text(allSelected ? "全取消" : "全选")) {
+                                    model.select(items, enabled: !allSelected, destination: destination)
+                                }
+                                .buttonStyle(.plain)
+                                .font(PulseTheme.font(size: 11, weight: .medium))
+                                .foregroundStyle(PulseTheme.mint)
+                            }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 360), spacing: 10)], spacing: 10) {
+                                ForEach(items) { kind in
+                                    metricTile(kind)
+                                }
+                            }
+                            if category == .solar {
+                                HStack(spacing: 12) {
+                                    Text(L10n.text("日照估算阈值"))
+                                        .font(PulseTheme.font(size: 12, weight: .medium))
+                                    PulseMenuPicker("日照估算阈值", selection: $model.sunlightThreshold,
+                                        choices: [1.0, 10, 20, 50, 100].map { .init(L10n.text("太阳能强度 ≥ \(Int($0))%"), $0) })
+                                        .frame(maxWidth: 220)
+                                    Spacer()
+                                }.padding(.top, 4)
+                            }
+                        }
+                        if category != categories.last {
+                            Divider().overlay(PulseTheme.separator)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private func metricTile(_ kind: MetricKind) -> some View {
+        let isSelected = model.selectedMetrics(for: destination).contains(kind)
+        let accent = PulseTheme.color(kind)
+        return Button {
+            model.select([kind], enabled: !isSelected, destination: destination)
+        } label: {
+            HStack(spacing: 10) {
+                MetricIcon(kind: kind, size: 15)
+                    .foregroundStyle(accent)
+                    .frame(width: 30, height: 30)
+                    .background(accent.opacity(isSelected ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text(kind.title))
+                        .font(PulseTheme.font(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(L10n.text("\(model.display(kind)) \(kind.unit)"))
+                        .font(PulseTheme.font(size: 11, design: .monospaced))
+                        .foregroundStyle(PulseTheme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(isSelected ? PulseTheme.mint : PulseTheme.secondary.opacity(0.45))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? PulseTheme.mint.opacity(0.07) : Color.primary.opacity(0.025))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isSelected ? PulseTheme.mint.opacity(0.5) : PulseTheme.separator.opacity(0.75), lineWidth: isSelected ? 1.2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.text("\(kind.title) · \(destination.title)"))
+        .accessibilityValue(L10n.text(isSelected ? "已选择" : "未选择"))
     }
 }
 
 struct LoginSheet: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var observedCloud: GarminChinaCloud
+    init(model: AppModel) {
+        self.model = model; observedCloud = model.cloud
+    }
     @State private var callbackURL = ""
     @State private var callbackError = ""
     @State private var loginLoading = false

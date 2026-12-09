@@ -24,6 +24,8 @@ enum L10n {
     static var isEnglish: Bool { language.resolved() == .en }
     static var languageTag: String { isEnglish ? "en-US" : "zh-CN" }
     static var locale: Locale { Locale(identifier: isEnglish ? "en_US" : "zh_CN") }
+    // Swift static-let initialization is thread-safe and lazy. Keep every access
+    // behind the resolved-language guard; Chinese startup must not load this table.
     private static let english: [String: String] = {
         // Installed apps own their resources. Bundle.module traps when SwiftPM's
         // build-time resource bundle is absent, even if Bundle.main is valid.

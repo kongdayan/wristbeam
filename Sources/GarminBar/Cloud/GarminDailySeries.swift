@@ -134,3 +134,27 @@ enum GarminDailySeries {
         return Dictionary(filtered.map { ($0.timestamp, $0) }, uniquingKeysWith: { old, new in new.value == nil && old.value != nil ? old : new }).values.sorted { $0.timestamp < $1.timestamp }
     }
 }
+
+/// Structured, bounded concurrency with stable output order. Cancellation stops
+/// refilling the pool; all children finish or cancel before the caller returns.
+enum GarminRequestPool {
+    @MainActor static func map<Input, Output>(_ inputs: [Input], limit: Int,
+        operation: @escaping @MainActor (Input) async -> Output) async -> [Output] {
+        guard !inputs.isEmpty, !Task.isCancelled else { return [] }
+        return await withTaskGroup(of: (Int, Output).self) { group in
+            var next = 0, results: [(Int, Output)] = []
+            func enqueue() {
+                guard next < inputs.count, !Task.isCancelled else { return }
+                let index = next, input = inputs[index]
+                next += 1
+                group.addTask { @MainActor in (index, await operation(input)) }
+            }
+            for _ in 0..<min(max(1, limit), inputs.count) { enqueue() }
+            for await result in group {
+                if Task.isCancelled { group.cancelAll(); break }
+                results.append(result); enqueue()
+            }
+            return results.sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+    }
+}

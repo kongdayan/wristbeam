@@ -11,6 +11,17 @@ import UniformTypeIdentifiers
         if previousStage != bluetooth.connectionStage(now: date) || oldStale != Set(metrics.keys.filter { isStale($0) }) || previousDay != Calendar.current.startOfDay(for: date) {
             objectWillChange.send()
         }
+        if !preview, !isClearingReadingHistory, date.timeIntervalSince(lastSnapshotWrite) >= 30 {
+            lastSnapshotWrite = date
+            let selected = dashboardVisibleMetrics + menuVisibleMetrics
+            let samples = Array(metrics.values).sorted {
+                let a = selected.firstIndex(of: $0.kind) ?? Int.max, b = selected.firstIndex(of: $1.kind) ?? Int.max
+                return a == b ? $0.kind.rawValue < $1.kind.rawValue : a < b
+            }
+            let owner = seriesOwner, generation = MetricSeriesStore.currentGeneration
+            let file = AppPaths.directory("Charts").appendingPathComponent("Latest.bplist")
+            Task.detached(priority: .utility) { try? LatestMetricsSnapshot.save(samples, owner: owner, file: file, generation: generation) }
+        }
         developer.tick()
         if !preview { activities.tick(now: date) }
         if date.timeIntervalSince(lastStatusWrite) >= 5 { writeRuntimeState() }

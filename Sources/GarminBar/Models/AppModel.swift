@@ -7,13 +7,20 @@ import UniformTypeIdentifiers
 final class AppModel: ObservableObject {
     let bluetooth = WatchBluetooth()
     let cloud = GarminChinaCloud(automaticallyRestore: !PulseRuntime.isPreview, networkEnabled: !PulseRuntime.isPreview && AppPreferences.shared.cloudSyncEnabled)
-    let widgetPublisher = PulseWidgetPublisher()
-    let updater = PulseUpdater()
-    let developer = DeveloperAccess()
-    let weather = WatchWeatherController()
-    let activities = ActivityLibrary()
-    let connectIQ = ConnectIQLibrary()
-    lazy var uploads = GarminUploadQueue(cloud: cloud, directory: AppPaths.directory("UploadQueue"))
+    lazy var widgetPublisher = PulseWidgetPublisher()
+    lazy var updater = PulseUpdater()
+    lazy var developer = DeveloperAccess()
+    lazy var weather = WatchWeatherController()
+    lazy var activities = ActivityLibrary()
+    lazy var connectIQ = ConnectIQLibrary()
+    lazy var uploads: GarminUploadQueue = {
+        let queue = GarminUploadQueue(cloud: cloud, directory: AppPaths.directory("UploadQueue"))
+        // Preserve the upload opt-in even if a view accesses the queue before
+        // deferred startup wiring, or authentication completes very quickly.
+        queue.automaticSyncEnabled = cloudSyncEnabled && autoUpload && !preview
+        queue.localDeviceID = watchUnitID
+        return queue
+    }()
     @Published var metrics: [MetricKind: MetricSample] = [:]
     @Published var history: [MetricKind: [MetricSample]] = [:]
     var loadedHistoryDays: Set<String> = []
@@ -28,6 +35,10 @@ final class AppModel: ObservableObject {
     var hrvRequestID = UUID()
     var hrvMessageDay: String?
     var hrvStore: GarminHRVStore?
+    @Published var dailySummaryReport: DailySummaryReport?
+    @Published var dailySummaryLoading = false
+    var dailySummaryStore: DailySummaryStore?
+    var dailySummaryRequestID = UUID()
     @Published var detailMetric: MetricKind? = nil {
         didSet { if let kind = detailMetric, kind != oldValue { scrollPositions.offsets.removeValue(forKey: "metric." + kind.rawValue) } }
     }
@@ -144,6 +155,17 @@ final class AppModel: ObservableObject {
     var chartSaveRevisions: [String: UInt64] = [:]
     var pendingChartSaves: [String: [MetricKind: MetricDaySeries]] = [:]
     private var subscriptions: Set<AnyCancellable> = []
+    private var startupTask: Task<Void, Never>?
+    private var scheduledHealthRefresh: Task<Void, Never>?
+    var lastSnapshotWrite = Date.distantPast
+    private struct HealthRefreshKey: Equatable {
+        var owner: String
+        var device: String
+        var threshold: Double
+    }
+    private var healthRefreshKey: HealthRefreshKey?
+    var healthRefreshTask: Task<Void, Never>?
+    var healthRefreshID = UUID()
     var lastAutoSync = Date.distantPast
     var manualFileSync = false
     var fileSyncRequested = false
@@ -163,6 +185,24 @@ final class AppModel: ObservableObject {
     init() {
         L10n.language = language
         PulseTheme.textScale = fontScale
+        configureReceivers()
+        if !preview {
+            let owner = HealthAccountScope.resolve(region: cloud.region, accountGUID: cloud.accountGUID,
+                networkEnabled: cloud.networkEnabled, signedOut: AppPreferences.shared.bool(forKey: "\(cloud.region.preferencePrefix).signedOut"), preferences: .shared)
+            let samples = LatestMetricsSnapshot.load(file: AppPaths.directory("Charts").appendingPathComponent("Latest.bplist"), owner: owner)
+            metrics = Dictionary(samples.map { ($0.kind, $0) }, uniquingKeysWith: { _, new in new })
+        }
+        log("WristBeam 已启动")
+        // Let AppKit/SwiftUI present the first frame before scans, queue restoration,
+        // developer services and subscriptions with immediate initial emissions.
+        startupTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            self?.startBackgroundWork()
+        }
+    }
+    deinit { startupTask?.cancel(); scheduledHealthRefresh?.cancel(); healthRefreshTask?.cancel() }
+
+    private func configureReceivers() {
         journal.onEvent = { [weak self] event in Task { @MainActor in
             guard let self else { return }
             switch event {
@@ -183,7 +223,7 @@ final class AppModel: ObservableObject {
         }
         bluetooth.onDeviceID = { [weak self] value in
             self?.watchUnitID = value
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }
         bluetooth.onSyncFinished = { [weak self] success in
             guard let self else { return }
@@ -207,13 +247,11 @@ final class AppModel: ObservableObject {
             catch { self.storageIssues.insert("fileQueueWriteFailed"); self.log("文件入队失败：\(error.localizedDescription)") }
             if self.cloudSyncEnabled && self.autoUpload && !self.preview { Task { await self.uploads.syncNow(force: false) } }
         }
-        uploads.automaticSyncEnabled = cloudSyncEnabled && autoUpload && !preview
-        bluetooth.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        cloud.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        uploads.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        updater.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
-        uploads.$isSyncing.removeDuplicates().sink { [weak self] syncing in
-            if !syncing { Task { await self?.refreshHealthMetrics(force: true); await self?.refreshSeries(day: Date(), force: true) } }
+    }
+
+    private func startBackgroundWork() {
+        uploads.$isSyncing.removeDuplicates().dropFirst().sink { [weak self] syncing in
+            if !syncing { self?.scheduleHealthRefresh() }
         }.store(in: &subscriptions)
         bluetooth.$canSyncFiles.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] ready in
             guard let self, ready, !self.preview, !self.isMaintainingLocalStorage else { return }
@@ -231,6 +269,12 @@ final class AppModel: ObservableObject {
             self.lastAutoSync = Date()
             self.bluetooth.requestFileSync()
         }.store(in: &subscriptions)
+        bluetooth.$registeredMetrics.combineLatest(bluetooth.$availableMetrics)
+            .map { $0.union($1) }.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
+        bluetooth.$isConnected.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &subscriptions)
         bluetooth.$isConnected.removeDuplicates().sink { [weak self] connected in
             if !connected { self?.manualFileSync = false }
         }.store(in: &subscriptions)
@@ -240,12 +284,12 @@ final class AppModel: ObservableObject {
             self.bluetooth.updateAccountGUID(self.cloudSyncEnabled && !guid.isEmpty ? guid : nil)
             Task { @MainActor [weak self] in self?.reconcileHealthScope() }
         }.store(in: &subscriptions)
-        cloud.$deviceId.sink { [weak self] id in
+        cloud.$deviceId.removeDuplicates().sink { [weak self] id in
             if self?.watchUnitID.isEmpty == true { self?.watchUnitID = id }
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }.store(in: &subscriptions)
         cloud.$devices.sink { [weak self] _ in
-            Task { await self?.refreshHealthMetrics(force: true) }
+            self?.scheduleHealthRefresh()
         }.store(in: &subscriptions)
         cloud.$isAuthenticated.sink { [weak self] authenticated in
             guard let self else { return }
@@ -257,16 +301,23 @@ final class AppModel: ObservableObject {
             }
         }.store(in: &subscriptions)
         if !preview { activities.attach(cloud); connectIQ.attach(cloud) }
-        connectIQ.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         activities.$accountRevision.dropFirst().sink { [weak self] _ in self?.resetActivityBrowsing() }.store(in: &subscriptions)
-        activities.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         developer.attach(self)
         weather.attach(cloud: cloud, bluetooth: bluetooth)
         Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] date in
             self?.tickSynchronization(at: date)
         }.store(in: &subscriptions)
         if !preview { restoreSeries(day: Date()); refreshLocalDataSummary() }
-        log("WristBeam 已启动")
+        if !preview { Task { await retryReceivedFiles() } }
+    }
+
+    /// Merge startup device/account/upload bursts after publishers have committed.
+    func scheduleHealthRefresh() {
+        scheduledHealthRefresh?.cancel()
+        scheduledHealthRefresh = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+            await self?.refreshHealthMetrics(force: true)
+        }
     }
 
     var visibleMetrics: [MetricKind] {
@@ -278,8 +329,8 @@ final class AppModel: ObservableObject {
     var preferredColorScheme: ColorScheme? { appearance == .system ? nil : appearance == .light ? .light : .dark }
     var menuVisibleMetrics: [MetricKind] { MetricKind.allCases.filter { menuMetrics.contains($0) && availableMetricKinds.contains($0) } }
     var floatingColumns: Int { min(floatingSize.columns, max(1, visibleMetrics.count)) }
-    var floatingWidth: CGFloat { min(520, floatingSize.width) * min(1.3, fontScale) }
-    var floatingHeight: CGFloat { floatingDetailed ? 470 + 140 * (fontScale - 1) : 280 + 100 * (fontScale - 1) }
+    var floatingWidth: CGFloat { min(500, floatingSize.width) * min(1.3, fontScale) }
+    var floatingHeight: CGFloat { floatingDetailed ? 302 + 96 * (fontScale - 1) : 146 + 56 * (fontScale - 1) }
     func selectedMetrics(for destination: MetricDestination) -> Set<MetricKind> {
         switch destination { case .dashboard: return dashboardMetrics; case .floating: return floatingMetrics; case .menu: return menuMetrics }
     }
@@ -367,22 +418,50 @@ final class AppModel: ObservableObject {
         if events.count > 150 { events.removeLast(events.count - 150) }
     }
     func refreshHealthMetrics(force: Bool = false) async {
-        guard !preview, cloud.isAuthenticated, !isRefreshingHealth, force || now.timeIntervalSince(lastHealthRefresh) >= 60 else { return }
+        let key = HealthRefreshKey(owner: seriesOwner, device: watchUnitID.isEmpty ? cloud.deviceId : watchUnitID, threshold: sunlightThreshold)
+        if let task = healthRefreshTask {
+            let inFlightKey = healthRefreshKey
+            await task.value
+            if inFlightKey != key, !Task.isCancelled { await refreshHealthMetrics(force: force) }
+            return
+        }
+        guard !preview, cloud.isAuthenticated, !Task.isCancelled, force || now.timeIntervalSince(lastHealthRefresh) >= 60 else { return }
+        let requestID = UUID()
+        healthRefreshID = requestID; healthRefreshKey = key
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if healthRefreshID == requestID { healthRefreshTask = nil; healthRefreshKey = nil }
+            }
+            await performHealthRefresh(force: force)
+        }
+        healthRefreshTask = task
+        await task.value
+    }
+
+    private func performHealthRefresh(force: Bool) async {
+        guard !preview, cloud.isAuthenticated, !Task.isCancelled else { return }
         let device = watchUnitID.isEmpty ? cloud.deviceId : watchUnitID
         guard !device.isEmpty, cloud.devices.contains(where: { $0.id == device }) else {
             if force { healthStatus = "请在设备账号中选择关联手表，再刷新健康数据。" }
             return
         }
         isRefreshingHealth = true; lastHealthRefresh = Date()
-        let owner = seriesOwner
+        let owner = seriesOwner, threshold = sunlightThreshold
         defer {
             isRefreshingHealth = false
-            if owner != seriesOwner { Task { await refreshHealthMetrics(force: true) } }
+            if owner != seriesOwner || device != (watchUnitID.isEmpty ? cloud.deviceId : watchUnitID) || threshold != sunlightThreshold { scheduleHealthRefresh() }
         }
-        let snapshot = await cloud.healthMetrics(deviceID: device, sunlightThreshold: sunlightThreshold)
-        guard owner == seriesOwner, cloud.isAuthenticated else { return }
+        let snapshot = await cloud.healthMetrics(deviceID: device, sunlightThreshold: threshold)
+        guard owner == seriesOwner, device == (watchUnitID.isEmpty ? cloud.deviceId : watchUnitID), threshold == sunlightThreshold, cloud.isAuthenticated else { return }
         if let report = snapshot.hrv { applyHRV(report) }
         for sample in snapshot.samples where !sample.kind.isOvernightHRV { receive(sample) }
+        if !snapshot.samples.isEmpty {
+            var report = dailySummaryReport ?? DailySummaryReport()
+            report.merge(day: Date(), samples: snapshot.samples)
+            dailySummaryReport = report
+            dailySummaryStore?.save(report)
+        }
         for (kind, note) in snapshot.notes where metrics[kind] == nil || isStale(kind) { metricNotes[kind] = note }
         healthStatus = snapshot.detail
         if let series = snapshot.solarSeries { mergeSeries([.solarIntensity: series], day: series.day) }
@@ -486,6 +565,39 @@ final class AppModel: ObservableObject {
         }
         let hrvPoints = (0..<84).map { index in MetricSeriesPoint(timestamp: day.addingTimeInterval(Double(index) * 300), value: 48 + 15 * sin(Double(index) * 0.3), origin: .cloud) }
         applyHRV(GarminHRVReport(summaries: hrvDays, nights: [GarminHealthMetrics.calendarDate(day): hrvPoints], refreshedAt: Date()))
+        var summaryReport = DailySummaryReport()
+        for offset in 0..<28 {
+            let date = Calendar.current.date(byAdding: .day, value: offset - 27, to: day)!
+            let wave = sin(Double(offset) * 0.6)
+            let pairs: [(String, Double)] = [
+                ("daily.restingHeartRate", 52 + 3 * wave),
+                ("daily.lastSevenDaysAvgRestingHeartRate", 52 + wave),
+                ("daily.sleepingSeconds", max(5.2, min(9.0, 7.4 + 0.9 * cos(Double(offset) * 0.55)))),
+                ("steps", max(2400, 7600 + 2600 * sin(Double(offset) * 0.75))),
+                ("daily.dailyStepGoal", 8000),
+                ("daily.totalDistanceMeters", max(1.8, 5.8 + 2.1 * sin(Double(offset) * 0.75))),
+                ("calories", 1920 + 260 * wave),
+                ("daily.activeKilocalories", max(180, 420 + 180 * wave)),
+                ("daily.bmrKilocalories", 1540),
+                ("floors", max(2, 8 + 4 * cos(Double(offset) * 0.5))),
+                ("intensityMinutes", max(0, 32 + 24 * sin(Double(offset) * 0.8))),
+                ("daily.moderateIntensityMinutes", max(0, 20 + 14 * sin(Double(offset) * 0.8))),
+                ("daily.vigorousIntensityMinutes", max(0, 6 + 5 * sin(Double(offset) * 0.8))),
+                ("daily.averageStressLevel", max(14, 28 + 9 * cos(Double(offset) * 0.6))),
+                ("daily.bodyBatteryHighestValue", min(100, 82 + 12 * sin(Double(offset) * 0.5))),
+                ("daily.bodyBatteryLowestValue", max(10, 24 + 8 * cos(Double(offset) * 0.5))),
+                ("daily.bodyBatteryChargedValue", max(25, 58 + 14 * sin(Double(offset) * 0.5))),
+                ("daily.bodyBatteryDrainedValue", max(25, 52 + 12 * cos(Double(offset) * 0.45))),
+                ("daily.averageSpo2", min(100, 97 + sin(Double(offset) * 0.4))),
+                ("daily.avgWakingRespirationValue", 15.1 + 0.6 * wave),
+                ("daily.sedentarySeconds", max(4.5, 7.8 + 1.4 * cos(Double(offset) * 0.65)))
+            ]
+            let samples = pairs.compactMap { id, val in
+                MetricKind(rawValue: id).map { MetricSample(kind: $0, value: val, source: "演示", timestamp: date, origin: .cloud, timestampIsMeasurement: false) }
+            }
+            summaryReport.merge(day: date, samples: samples)
+        }
+        dailySummaryReport = summaryReport
         healthStatus = "演示预览 · 所有数值均为模拟数据"
     }
 }

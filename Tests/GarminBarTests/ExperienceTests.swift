@@ -9,10 +9,10 @@ final class ExperienceTests: XCTestCase {
         XCTAssertEqual(MetricLayout.columnCount(width: 560, minimum: 220, preferred: 4), 2)
         XCTAssertEqual(MetricLayout.columnCount(width: 560, minimum: 220 * 1.6, preferred: 4), 1)
         XCTAssertEqual(MetricLayout.columnCount(width: 1200, minimum: 220, preferred: 2), 2)
-        XCTAssertEqual(MetricLayout.columnCount(width: 1200, minimum: 220, preferred: 0), 4)
+        XCTAssertEqual(MetricLayout.columnCount(width: 1200, minimum: 220, preferred: 0), 5)
         XCTAssertEqual(MetricLayout.columnCount(width: 100, minimum: 220, preferred: 4), 1)
         XCTAssertEqual(MetricLayout.columnCount(width: .nan, minimum: 220, preferred: 4), 1)
-        XCTAssertEqual(MetricLayout.columnCount(width: Double.greatestFiniteMagnitude, minimum: 1, preferred: 0), 4)
+        XCTAssertEqual(MetricLayout.columnCount(width: Double.greatestFiniteMagnitude, minimum: 1, preferred: 0), 5)
     }
     func testInventoryIncludesOnlyRegularManagedDownloadsAndLeavesIndexAndOriginalsAlone() throws {
         let manager = FileManager.default

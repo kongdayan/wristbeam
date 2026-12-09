@@ -148,6 +148,7 @@ final class MetricSeriesStore {
     static func clearingHistory<T>(_ operation: () throws -> T) rethrows -> T {
         maintenanceLock.lock(); defer { maintenanceLock.unlock() }
         generation += 1 // Reject every save scheduled before the clear, even on rollback.
+        HealthHistoryReader.invalidateCaches()
         return try operation()
     }
     static func writeHistoryIndex(_ data: Data, to url: URL, generation: UInt64) throws {
@@ -194,8 +195,44 @@ final class MetricSeriesStore {
         writtenRevisions[key] = revision
     }
     func save(_ series: [MetricKind: MetricDaySeries], day: Date) { try? saveChecked(series, day: day) }
-    private func file(_ day: Date) -> URL { directory.appendingPathComponent(GarminHealthMetrics.calendarDate(day) + ".json") }
+    func file(_ day: Date) -> URL { directory.appendingPathComponent(GarminHealthMetrics.calendarDate(day) + ".json") }
     static func localReadings(day: Date, now: Date = Date()) -> [MetricKind: MetricDaySeries] {
         HealthHistoryReader(telemetry: AppPaths.directory("Telemetry")).read(day: day, now: now).series
+    }
+}
+
+/// Small private first-frame cache. Originals remain in Telemetry/Charts; this is
+/// disposable and is removed by the existing Charts history-clear transaction.
+struct LatestMetricsSnapshot: Codable {
+    struct Reading: Codable {
+        var k: MetricKind
+        var v: Double
+        var t: Date
+        var s: String
+        var o: MetricOrigin
+        var m: Bool?
+        var sample: MetricSample { .init(kind: k, value: v, source: s, timestamp: t, origin: o, timestampIsMeasurement: m != false) }
+    }
+    var version = 1
+    var owner: String
+    var readings: [Reading]
+    static func load(file: URL, owner: String, now: Date = Date()) -> [MetricSample] {
+        guard file.standardizedFileURL == file.resolvingSymlinksInPath().standardizedFileURL,
+              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 8192,
+              let bytes = try? Data(contentsOf: file),
+              let cache = try? PropertyListDecoder().decode(Self.self, from: bytes), cache.version == 1 else { return [] }
+        return cache.readings.prefix(20).filter {
+            $0.v.isFinite && !$0.k.rawValue.hasPrefix("hrv.") && $0.t <= now.addingTimeInterval(60) && now.timeIntervalSince($0.t) <= 86400 &&
+                ($0.o == .watch || (!owner.isEmpty && owner == cache.owner))
+        }.map(\.sample)
+    }
+    static func save(_ samples: [MetricSample], owner: String, file: URL, generation: UInt64) throws {
+        let readings = samples.filter { $0.value.isFinite && !$0.kind.rawValue.hasPrefix("hrv.") }.prefix(20).map {
+            Reading(k: $0.kind, v: $0.value, t: $0.timestamp, s: String($0.source.prefix(100)), o: $0.origin, m: $0.timestampIsMeasurement)
+        }
+        let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+        let bytes = try encoder.encode(Self(owner: owner, readings: readings))
+        guard bytes.count <= 8192 else { return }
+        try MetricSeriesStore.writeHistoryIndex(bytes, to: file, generation: generation)
     }
 }

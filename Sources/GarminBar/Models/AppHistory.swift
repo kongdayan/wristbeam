@@ -16,9 +16,14 @@ import UniformTypeIdentifiers
         developer.accountChanged()
         hrvReport = nil; hrvRequestID = UUID(); hrvLoading = false; hrvStatusMessage = ""; hrvMessageDay = nil
         hrvStore = owner.isEmpty ? nil : GarminHRVStore(file: AppPaths.directory("HRV").appendingPathComponent(owner + ".json"))
+        dailySummaryReport = nil; dailySummaryRequestID = UUID(); dailySummaryLoading = false
+        dailySummaryStore = owner.isEmpty ? nil : DailySummaryStore(file: AppPaths.directory("DailySummaries").appendingPathComponent(owner + ".json"))
         seriesOwner = owner; seriesDays = [:]; loadedHistoryDays = []; historyReadIssues = [:]
         pendingChartSaves = [:]; chartSaveRevisions = [:]; metricSyncedAt = [:]; seriesNotes = [:]; lastSeriesRefresh = [:]; lastHealthRefresh = .distantPast
         metrics = metrics.filter { $0.value.origin == .watch }; metricNotes = [:]
+        for sample in LatestMetricsSnapshot.load(file: AppPaths.directory("Charts").appendingPathComponent("Latest.bplist"), owner: owner) where metrics[sample.kind] == nil {
+            metrics[sample.kind] = sample
+        }
         seriesStore = owner.isEmpty ? nil : MetricSeriesStore(directory: AppPaths.directory("Charts").appendingPathComponent(owner))
         restoreSeries(day: Date())
         if let store = hrvStore {
@@ -28,6 +33,28 @@ import UniformTypeIdentifiers
                 applyHRV(cached)
             }
         }
+        if let store = dailySummaryStore {
+            Task {
+                let cached = await Task.detached(priority: .utility) { store.load() }.value
+                guard seriesOwner == owner, let cached else { return }
+                dailySummaryReport = cached
+            }
+        }
+    }
+    func loadDailySummaries(days count: Int = 28, force: Bool = false) async {
+        guard !preview, cloudSyncEnabled, cloud.isAuthenticated else { return }
+        let owner = seriesOwner, requestID = UUID()
+        dailySummaryRequestID = requestID
+        dailySummaryLoading = true
+        defer { if dailySummaryRequestID == requestID { dailySummaryLoading = false } }
+        let skipping = force ? Set<String>() : (dailySummaryReport?.cachedPastDates() ?? [])
+        let fetched = await cloud.dailySummaries(days: count, skipping: skipping)
+        guard seriesOwner == owner, dailySummaryRequestID == requestID, !Task.isCancelled else { return }
+        guard !fetched.isEmpty else { return }
+        var report = dailySummaryReport ?? DailySummaryReport()
+        for (day, samples) in fetched { report.merge(day: day, samples: samples) }
+        dailySummaryReport = report
+        dailySummaryStore?.save(report)
     }
     func series(for kind: MetricKind, day: Date? = nil) -> MetricDaySeries? {
         if kind.isOvernightHRV { return hrvReport?.trend(kind) }

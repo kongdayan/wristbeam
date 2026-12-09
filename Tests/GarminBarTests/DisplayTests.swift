@@ -2,6 +2,37 @@ import XCTest
 @testable import GarminBar
 
 final class DisplayTests: XCTestCase {
+    func testAutomaticColumnsScaleThroughFiveAtEachCardSize() {
+        for size in PulseCardSize.allCases {
+            let minimum = size.minimumWidth
+            for count in 1...5 {
+                let threshold = Double(count) * minimum + Double(count - 1) * 12
+                XCTAssertEqual(MetricLayout.columnCount(width: threshold, minimum: minimum, preferred: 0, spacing: 12), count)
+                if count > 1 {
+                    XCTAssertEqual(MetricLayout.columnCount(width: threshold - 1, minimum: minimum, preferred: 0, spacing: 12), count - 1)
+                }
+            }
+        }
+    }
+    func testExplicitFourColumnsFitSpaciousCardsAndReflowWithLargeText() {
+        XCTAssertEqual(MetricLayout.columnCount(width: 1100, minimum: PulseCardSize.spacious.minimumWidth, preferred: 4, spacing: 12), 4)
+        XCTAssertEqual(MetricLayout.columnCount(width: 1200, minimum: PulseCardSize.spacious.minimumWidth, preferred: 4, spacing: 12), 4)
+        XCTAssertEqual(MetricLayout.columnCount(width: 760, minimum: 300, preferred: 4, spacing: 12), 2)
+        XCTAssertEqual(MetricLayout.columnCount(width: 1100, minimum: 300 * 1.6, preferred: 4, spacing: 12), 2)
+        XCTAssertEqual(MetricLayout.columnCount(width: 1680, minimum: 260, preferred: 2, spacing: 12), 2)
+    }
+
+    func testTelemetryRequiresItsOwnNonemptySeriesInsteadOfARelatedTimeline() {
+        let day = Calendar.current.startOfDay(for: Date())
+        let point = MetricSeriesPoint(timestamp: day, value: 42)
+        let solar = MetricDaySeries(kind: .solarIntensity, day: day, points: [point], source: "fixture", refreshedAt: day)
+        XCTAssertTrue(MetricLayout.hasTelemetry(kind: .solarIntensity, series: solar))
+        XCTAssertFalse(MetricLayout.hasTelemetry(kind: .sunlightMinutes, series: solar))
+        XCTAssertFalse(MetricLayout.hasTelemetry(kind: .hrvStatus, series: nil))
+        XCTAssertFalse(MetricLayout.hasTelemetry(kind: .heartRate, series: nil))
+        let empty = MetricDaySeries(kind: .heartRate, day: day, points: [MetricSeriesPoint(timestamp: day, value: nil)], source: "fixture", refreshedAt: day)
+        XCTAssertFalse(MetricLayout.hasTelemetry(kind: .heartRate, series: empty))
+    }
     func testUnavailableMetricsStayOutAndSelectionsKeepTheirStableIDs() {
         let available = MetricLayout.available(readings: [.heartRate, .solarIntensity], registered: [.bodyBattery], discovered: [.stress])
         XCTAssertEqual(available, [.heartRate, .solarIntensity])
