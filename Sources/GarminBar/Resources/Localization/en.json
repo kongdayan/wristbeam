@@ -1652,5 +1652,11 @@
   "点击移除": "Click to remove",
   "批量操作": "Bulk actions",
   "菜单栏预览": "Menu bar preview",
-  "默认开启。关闭并应用后，可访问此服务的客户端无需密钥即可读取全部只读数据。": "On by default. Turn off and apply to let clients that can reach this service read all read-only data without a key."
+  "默认开启。关闭并应用后，可访问此服务的客户端无需密钥即可读取全部只读数据。": "On by default. Turn off and apply to let clients that can reach this service read all read-only data without a key.",
+  "已选 {0} / 可用 {1}": "Selected {0} / available {1}",
+  "每行列数": "Columns per row",
+  "管理显示指标…": "Manage visible metrics…",
+  "选择要展示的指标。": "Choose the metrics to display.",
+  "自动": "Auto",
+  "暂无数据": "No data"
 }

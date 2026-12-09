@@ -66,6 +66,7 @@ struct SettingsRootView: View {
                     }
                     }
                 }.id("settings-top").frame(maxWidth: contentMaximumWidth, alignment: .leading)
+                    .background { if onLayout != nil { recordBounds("page-content") } }
                     .padding(PulseLayout.pageInset)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.page)
@@ -161,25 +162,30 @@ struct OverviewPage: View {
     @State private var contentWidth: CGFloat = 0
     private func columns(for metrics: [MetricKind]) -> [GridItem] {
         let minimum = model.cardSize.minimumWidth * max(1, model.fontScale / 1.15)
-        let count = MetricLayout.columnCount(width: contentWidth, minimum: minimum, preferred: model.dashboardColumns)
+        let count = MetricLayout.columnCount(width: contentWidth, minimum: minimum, preferred: model.dashboardColumns, spacing: PulseLayout.groupGap)
         return Array(repeating: GridItem(.flexible(), spacing: PulseLayout.groupGap, alignment: .top), count: max(1, min(count, metrics.count)))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: PulseLayout.sectionGap) {
-            VStack(alignment: .leading, spacing: 10) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 12) { title; Spacer(minLength: 12); DashboardConnectionStatus(model: model) }
-                    VStack(alignment: .leading, spacing: 8) { title; DashboardConnectionStatus(model: model) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    commandHeading
+                    Spacer(minLength: 8)
+                    DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }
+                    dashboardActions.fixedSize()
                 }
-                if !model.storageIssues.isEmpty {
-                    Button { model.openSettings(.sync) } label: {
-                        Label(L10n.text("本地保存或读取异常"), systemImage: "exclamationmark.triangle")
-                    }.buttonStyle(PulseButtonStyle()).tint(.orange)
+                VStack(alignment: .leading, spacing: 12) {
+                    commandHeading
+                    ViewThatFits(in: .horizontal) {
+                        HStack { DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }; Spacer(minLength: 8); dashboardActions.fixedSize() }
+                        VStack(alignment: .leading, spacing: 8) { DashboardConnectionStatus(model: model).background { recordDashboardBounds("dashboard-connections") }; dashboardActions }
+                    }
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { refreshStatus; Spacer(minLength: 8); dashboardActions }
-                    VStack(alignment: .leading, spacing: 8) { refreshStatus; dashboardActions }
-                }
+            }
+            if !model.storageIssues.isEmpty {
+                Button { model.openSettings(.sync) } label: {
+                    Label(L10n.text("本地保存或读取异常"), systemImage: "exclamationmark.triangle")
+                }.buttonStyle(PulseButtonStyle()).tint(.orange)
             }
             if model.preview && model.previewSetup {
                 Button(L10n.text("加载演示数据")) { model.previewSetup = false; model.enablePreview() }.buttonStyle(PulseButtonStyle())
@@ -198,17 +204,17 @@ struct OverviewPage: View {
                                 .background((section.id == "focus" ? PulseTheme.mint : Color.primary).opacity(0.08), in: Capsule())
                             Spacer(minLength: 0)
                         }.accessibilityAddTraits(.isHeader)
-                        metricGrid(section.metrics, emphasized: section.id == "focus")
+                        metricTiers(section.metrics, emphasized: section.id == "focus")
                     }
                 }
             } else {
-                metricGrid(model.dashboardVisibleMetrics)
+                metricTiers(model.dashboardVisibleMetrics)
             }
             if model.dashboardVisibleMetrics.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "square.grid.2x2").font(.largeTitle)
-                    Text(L10n.text(model.availableMetricKinds.isEmpty ? "正在等候手表或账户数据；连接后显示可用指标。" : "在“显示样式”中选择要展示的指标。"))
-                    Button(L10n.text("显示样式")) { showStyle = true }
+                    Text(L10n.text(model.availableMetricKinds.isEmpty ? "正在等候手表或账户数据；连接后显示可用指标。" : "选择要展示的指标。"))
+                    Button(L10n.text("管理显示指标…")) { model.openSettings(.metricSelection) }
                 }.foregroundStyle(PulseTheme.secondary).frame(maxWidth: .infinity).padding(30)
             }
         }.background {
@@ -217,6 +223,14 @@ struct OverviewPage: View {
                     .onChange(of: proxy.size.width) { contentWidth = $0 }
             }
         }.sheet(item: $shareRequest) { request in DashboardShareSheet(model: model, request: request) }
+    }
+    private func metricTiers(_ metrics: [MetricKind], emphasized: Bool = false) -> some View {
+        let telemetry = metrics.filter { MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+        let tiles = metrics.filter { !MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+        return VStack(alignment: .leading, spacing: PulseLayout.groupGap) {
+            if !telemetry.isEmpty { metricGrid(telemetry, emphasized: emphasized) }
+            if !tiles.isEmpty { metricGrid(tiles, emphasized: emphasized) }
+        }
     }
     private func metricGrid(_ metrics: [MetricKind], emphasized: Bool = false) -> some View {
         let gridColumns = columns(for: metrics)
@@ -247,15 +261,15 @@ struct OverviewPage: View {
                         }
                     }
             }
-        }.frame(maxWidth: CGFloat(gridColumns.count) * PulseLayout.metricMaximumWidth * max(1, model.fontScale / 1.15)
-            + CGFloat(gridColumns.count - 1) * PulseLayout.groupGap, alignment: .leading)
+        }.frame(maxWidth: metrics.count == 1 ? PulseLayout.metricMaximumWidth : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
     private var refreshStatus: some View {
         HStack(spacing: 8) {
             if model.isRefreshingHealth { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("正在刷新健康数据…")) }
             Text(L10n.text(model.preview ? "演示数据 · 用于功能展示" : model.healthStatus))
-                .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
+                .help(L10n.text(model.healthStatus))
         }
     }
     private var dashboardActions: some View {
@@ -266,12 +280,26 @@ struct OverviewPage: View {
             Button { shareRequest = DashboardShareRequest(kinds: model.dashboardVisibleMetrics) } label: { Label(L10n.text("分享"), systemImage: "square.and.arrow.up") }
                 .disabled(model.dashboardVisibleMetrics.isEmpty)
             Button { showStyle.toggle() } label: { Label(L10n.text("显示样式"), systemImage: "slider.horizontal.3") }
-                .popover(isPresented: $showStyle, arrowEdge: .bottom) { DashboardStylePanel(model: model) }
-        }.buttonStyle(PulseButtonStyle()).controlSize(.regular)
+                .popover(isPresented: $showStyle, arrowEdge: .bottom) { DashboardStylePanel(model: model, onManage: { showStyle = false; model.openSettings(.metricSelection) }) }
+        }.buttonStyle(PulseButtonStyle(compact: true)).controlSize(.small)
+            .background { recordDashboardBounds("dashboard-actions") }
+    }
+    private var commandHeading: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { title; refreshStatus }.fixedSize()
+            VStack(alignment: .leading, spacing: 6) { title; refreshStatus }
+        }.background { recordDashboardBounds("dashboard-heading") }
+    }
+    @ViewBuilder private func recordDashboardBounds(_ identifier: String) -> some View {
+        if onLayout != nil {
+            GeometryReader { proxy in
+                Color.clear.preference(key: PulseLayoutBoundsKey.self, value: [identifier: proxy.frame(in: .named("wristbeam-main-content"))])
+            }
+        }
     }
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 24, weight: .semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(L10n.text("健康看板")).font(PulseTheme.font(size: 20, weight: .semibold))
             Text(Date(), format: .dateTime.month().day().weekday())
                 .font(PulseTheme.font(size: 12)).foregroundStyle(PulseTheme.secondary)
                 .lineLimit(1)

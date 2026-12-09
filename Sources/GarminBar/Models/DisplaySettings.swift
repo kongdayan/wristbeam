@@ -12,7 +12,7 @@ enum PulseCardSize: String, CaseIterable, Identifiable {
     var title: String { switch self { case .compact: return L10n.text("紧凑"); case .regular: return L10n.text("标准"); case .spacious: return L10n.text("宽松") } }
     var chartHeight: Double { switch self { case .compact: return 38; case .regular: return 60; case .spacious: return 86 } }
     var readingSize: Double { switch self { case .compact: return 28; case .regular: return 36; case .spacious: return 44 } }
-    var minimumWidth: Double { switch self { case .compact: return 170; case .regular: return 220; case .spacious: return 280 } }
+    var minimumWidth: Double { switch self { case .compact: return 220; case .regular: return 260; case .spacious: return 300 } }
     var padding: Double { switch self { case .compact: return 14; case .regular: return 20; case .spacious: return 24 } }
 }
 
@@ -87,11 +87,21 @@ struct DashboardMetricSection: Identifiable {
 }
 
 enum MetricLayout {
-    /// A preferred number of columns must never force cards below their readable width.
+    /// Auto uses the ideal reading width; an explicit four-column choice allows
+    /// modest compression while still reflowing narrow windows and larger text.
     static func columnCount(width: Double, minimum: Double, preferred: Int, spacing: Double = 14) -> Int {
         guard width.isFinite, minimum.isFinite, spacing.isFinite, width > 0, minimum > 0, spacing >= 0 else { return 1 }
-        let fitting = max(1, Int(min(4, (width + spacing) / (minimum + spacing))))
-        return min(fitting, preferred > 0 ? min(4, preferred) : 4)
+        let readable = preferred == 4 ? minimum * 0.88 : minimum
+        let limit = preferred > 0 ? min(4, preferred) : 5
+        let fitting = max(1, Int(min(Double(limit), (width + spacing) / (readable + spacing))))
+        return min(fitting, limit)
+    }
+
+    /// Related detail timelines (for example sunlight duration → intensity) are
+    /// drill-down context, not a series of this card's own measurement.
+    static func hasTelemetry(kind: MetricKind, series: MetricDaySeries?) -> Bool {
+        guard let series, series.kind == kind else { return false }
+        return !series.values.isEmpty
     }
 
     /// Availability is evidence based. Missing or invalid readings alone cannot

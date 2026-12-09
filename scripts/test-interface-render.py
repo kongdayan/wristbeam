@@ -776,18 +776,27 @@ import SwiftUI
         }
         precondition(frames["sidebar-list"]!.insetBy(dx:-1,dy:-1).contains(frames["sidebar-selection"]!), "Selected sidebar row is clipped in \(name)")
         if name.hasPrefix("dashboard-four-columns-") {
-            var cards: [CGRect] = []
-            for (key, frame) in frames where key.hasPrefix("metric-card-") { cards.append(frame) }
-            cards.sort { lhs, rhs in
-                if abs(lhs.minY - rhs.minY) > 1 { return lhs.minY < rhs.minY }
-                return lhs.minX < rhs.minX
+            let kinds = model.dashboardVisibleMetrics
+            let telemetry = kinds.filter { MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+            let tiles = kinds.filter { !MetricLayout.hasTelemetry(kind: $0, series: model.series(for: $0)) }
+            precondition(kinds.count == 8, "Fixture must retain eight selected metrics")
+            for tier in [telemetry, tiles] {
+                let cards = tier.compactMap { frames["metric-card-" + $0.rawValue] }
+                precondition(cards.count == tier.count, "Missing tier layout markers")
+                let rows = Dictionary(grouping: cards, by: { Int($0.minY.rounded()) })
+                for row in rows.values {
+                    precondition(row.allSatisfy { abs($0.minY-row[0].minY) < 1 && abs($0.maxY-row[0].maxY) < 1 }, "Tier edges differ: \(row)")
+                }
+                if tier == telemetry {
+                    let top = cards.map(\.minY).min()!
+                    precondition(cards.filter { abs($0.minY-top) < 1 }.count == 4, "Expected four telemetry columns")
+                }
             }
-            precondition(cards.count == 8, "Four-column fixture must lay out eight mixed cards")
-            for start in stride(from:0,to:8,by:4) {
-                let row = Array(cards[start..<start+4])
-                precondition(row.allSatisfy { abs($0.minY-row[0].minY) < 1 && abs($0.maxY-row[0].maxY) < 1 }, "Four-column card edges differ: \(row)")
-            }
-            print("PASS \(name): both rows have four cards with aligned top and bottom edges")
+            let tileFrame = frames["metric-card-" + tiles[0].rawValue]!
+            let chartFrames = telemetry.compactMap { frames["metric-card-" + $0.rawValue] }
+            precondition(tileFrame.height < chartFrames[0].height * 0.65, "KPI tile must remain compact")
+            precondition(tileFrame.minY >= chartFrames.map(\.maxY).max()! - 1, "KPI and telemetry tiers overlap")
+            print("PASS \(name): four-column telemetry and separate compact KPI rows have aligned edges")
         }
     }
     @MainActor static func writeWindowCapture(_ window:NSWindow,name:String,output:URL) async throws {

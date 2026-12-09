@@ -72,111 +72,44 @@ struct DashboardConnectionStatus: View {
 
 struct DashboardStylePanel: View {
     @ObservedObject var model: AppModel
-    @State private var search = ""
-    @State private var expanded = Set(MetricCategory.allCases)
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var available: [MetricKind] {
-        MetricKind.allCases.filter { model.availableMetricKinds.contains($0) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)) }
-    }
+    var onManage: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(L10n.text("显示样式")).font(PulseTheme.font(size: 18, weight: .semibold))
+                Text(L10n.text("显示样式")).font(PulseTheme.font(size: 16, weight: .semibold))
                 Spacer()
                 Text("\(model.dashboardVisibleMetrics.count) / \(model.availableMetricKinds.count)")
-                    .font(PulseTheme.font(size: 11, weight: .semibold)).monospacedDigit()
+                    .font(PulseTheme.font(size: 10, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(PulseTheme.mint)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(PulseTheme.mint.opacity(0.12), in: Capsule())
+                    .background(PulseTheme.mint.opacity(0.10), in: Capsule())
+                    .accessibilityLabel(L10n.format("已选 {0} / 可用 {1}", String(model.dashboardVisibleMetrics.count), String(model.availableMetricKinds.count)))
             }
-            HStack {
-                Text(L10n.text("每行"))
-                PulseMenuPicker("每行", selection: $model.dashboardColumns,
-                    choices: [.init(L10n.text("自动适应"), 0)] + (1...4).map { .init(L10n.text("\($0) 张卡片"), $0) })
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.text("每行列数")).foregroundStyle(PulseTheme.secondary)
+                PulseSegmentBar(options: [(0, L10n.text("自动")), (2, "2"), (3, "3"), (4, "4")], selection: $model.dashboardColumns)
+                    .accessibilityLabel(L10n.text("每行列数"))
             }
-            Picker(L10n.text("卡片"), selection: $model.cardSize) {
-                ForEach(PulseCardSize.allCases) { Text(L10n.text($0.title)).tag($0) }
-            }.pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.text("卡片尺寸")).foregroundStyle(PulseTheme.secondary)
+                PulseSegmentBar(options: PulseCardSize.allCases.map { ($0, $0.title) }, selection: $model.cardSize)
+                    .accessibilityLabel(L10n.text("卡片尺寸"))
+            }
             Toggle(L10n.text("按类别分组"), isOn: $model.dashboardGrouped).toggleStyle(.switch)
-            Text(L10n.text("前三项为重点指标；其余按类别显示。关闭分组可自由排序。"))
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
             Divider()
-            HStack {
-                Text(L10n.text("看板指标")).font(PulseTheme.font(size: 13, weight: .semibold))
-                Spacer()
-                Text("\(model.dashboardVisibleMetrics.count) / \(model.availableMetricKinds.count)").foregroundStyle(PulseTheme.secondary)
-            }
-            PulseFlowLayout {
-                Button(L10n.text("全选")) { model.dashboardMetrics.formUnion(model.availableMetricKinds) }
-                Button(L10n.text("基础选择")) { model.dashboardMetrics = DashboardSharing.basicMetrics.intersection(model.availableMetricKinds) }
-                Button(L10n.text("全取消")) { model.dashboardMetrics = [] }
-            }.buttonStyle(PulseButtonStyle()).controlSize(.small)
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(PulseTheme.secondary)
-                TextField(L10n.text("搜索指标"), text: $search).textFieldStyle(.plain)
-                if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(PulseTheme.secondary) }
-                        .buttonStyle(.plain).accessibilityLabel(L10n.text("清除搜索"))
-                }
-            }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PulseTheme.separator.opacity(0.7), lineWidth: 1).allowsHitTesting(false))
-            Group {
-                VStack(spacing: 6) {
-                    ForEach(MetricCategory.allCases) { category in
-                        let items = available.filter { $0.category == category }
-                        if !items.isEmpty {
-                            let isOpen = expanded.contains(category) || !search.isEmpty
-                            VStack(spacing: 5) {
-                                HStack {
-                                    Button {
-                                        withAnimation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85)) {
-                                            if expanded.contains(category) { expanded.remove(category) } else { expanded.insert(category) }
-                                        }
-                                    } label: {
-                                        HStack {
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .rotationEffect(.degrees(isOpen ? 90 : 0))
-                                                .frame(width: 14)
-                                            Text(category.title); Spacer()
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(PulseRowButtonStyle())
-                                    Button(L10n.text(items.allSatisfy { model.dashboardMetrics.contains($0) } ? "全取消" : "全选")) {
-                                        model.select(items, enabled: !items.allSatisfy { model.dashboardMetrics.contains($0) }, destination: .dashboard)
-                                    }.buttonStyle(.borderless)
-                                }.font(PulseTheme.font(size: 12, weight: .semibold)).padding(.vertical, 7)
-                                if isOpen {
-                                    ForEach(items) { kind in
-                                        Toggle(isOn: Binding(get: { model.dashboardMetrics.contains(kind) }, set: {
-                                            model.select([kind], enabled: $0, destination: .dashboard)
-                                        })) {
-                                            HStack(spacing: 9) {
-                                                MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind)).frame(width: 19).accessibilityHidden(true)
-                                                Text(kind.title).fixedSize(horizontal: false, vertical: true); Spacer()
-                                            }
-                                        }.toggleStyle(.checkbox).padding(.vertical, 6)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Text(L10n.text("拖动卡片调整顺序；点击卡片进入全天图表和原始时间记录。"))
-                .font(PulseTheme.font(size: 11)).foregroundStyle(PulseTheme.secondary)
-            Divider()
-            HStack {
-                Text(L10n.text("刷新同步指标")).font(PulseTheme.font(size: 12))
-                Spacer()
-                Button { model.refreshMetricsNow() } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(model.preview || model.isRefreshingHealth).accessibilityLabel(L10n.text("刷新同步指标"))
-            }
-        }.padding(22)
-        }.frame(width: 370, height: 640).background(PulseTheme.background)
-            .font(PulseTheme.font(size: 13)).controlSize(.regular).buttonStyle(PulseButtonStyle())
+            Button {
+                dismiss()
+                if let onManage { onManage() } else { model.openSettings(.metricSelection) }
+            } label: {
+                HStack {
+                    Label(L10n.text("管理显示指标…"), systemImage: "checklist")
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(PulseTheme.font(size: 10, weight: .semibold))
+                }.frame(minHeight: 28).contentShape(Rectangle())
+            }.buttonStyle(PulseRowButtonStyle())
+        }.padding(18).frame(width: 300).background(PulseTheme.background)
+            .font(PulseTheme.font(size: 12)).controlSize(.small)
             .preferredColorScheme(model.preferredColorScheme)
     }
 }

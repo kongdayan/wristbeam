@@ -8,10 +8,11 @@ enum PulseTheme {
     static func adaptive(_ light: NSColor, _ dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
     }
-    static let background = adaptive(NSColor(red: 0.95, green: 0.97, blue: 0.965, alpha: 1), NSColor(red: 0.065, green: 0.079, blue: 0.089, alpha: 1))
-    static let surface = adaptive(.white, NSColor(red: 0.105, green: 0.12, blue: 0.135, alpha: 1))
+    static let background = adaptive(NSColor(red: 0.949, green: 0.957, blue: 0.969, alpha: 1), NSColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1))
+    static let surface = adaptive(NSColor(red: 0.989, green: 0.993, blue: 1, alpha: 1), NSColor(red: 0.106, green: 0.122, blue: 0.145, alpha: 1))
     static let mint = adaptive(NSColor(red: 0.08, green: 0.43, blue: 0.30, alpha: 1), NSColor(red: 0.54, green: 0.94, blue: 0.75, alpha: 1))
-    static let secondary = Color(nsColor: .secondaryLabelColor)
+    static let metalEdge = adaptive(NSColor(red: 0.73, green: 0.77, blue: 0.82, alpha: 1), NSColor(red: 0.28, green: 0.32, blue: 0.38, alpha: 1))
+    static let secondary = adaptive(NSColor(red: 0.34, green: 0.38, blue: 0.44, alpha: 1), NSColor(red: 0.65, green: 0.70, blue: 0.77, alpha: 1))
     static let separator = Color(nsColor: .separatorColor)
     static let onAccent = adaptive(.white, .black)
     static let destructive = adaptive(NSColor(red: 0.70, green: 0.12, blue: 0.08, alpha: 1), NSColor(red: 1, green: 0.54, blue: 0.50, alpha: 1))
@@ -20,9 +21,9 @@ enum PulseTheme {
     }
     static func color(_ kind: MetricKind) -> Color {
         switch kind {
-        case .heartRate: return adaptive(.systemRed, NSColor(red: 1, green: 0.49, blue: 0.59, alpha: 1))
-        case .stress: return adaptive(.systemOrange, NSColor(red: 0.98, green: 0.77, blue: 0.42, alpha: 1))
-        case .bodyBattery: return adaptive(.systemBlue, NSColor(red: 0.61, green: 0.76, blue: 1, alpha: 1))
+        case .heartRate: return adaptive(NSColor(red: 0.77, green: 0.12, blue: 0.25, alpha: 1), NSColor(red: 1, green: 0.40, blue: 0.50, alpha: 1))
+        case .stress: return adaptive(NSColor(red: 0.63, green: 0.38, blue: 0.02, alpha: 1), NSColor(red: 0.98, green: 0.74, blue: 0.32, alpha: 1))
+        case .bodyBattery: return adaptive(NSColor(red: 0.12, green: 0.34, blue: 0.80, alpha: 1), NSColor(red: 0.35, green: 0.75, blue: 1, alpha: 1))
         default: return kind.group == .solar ? adaptive(NSColor(red: 0.67, green: 0.41, blue: 0.02, alpha: 1), NSColor(red: 1, green: 0.79, blue: 0.35, alpha: 1)) : mint
         }
     }
@@ -34,14 +35,13 @@ enum PulseLayout {
     static let sectionGap: CGFloat = 20
     static let groupGap: CGFloat = 12
     static let itemGap: CGFloat = 8
-    static let dashboardMaximumWidth: CGFloat = 1160
-    static let contentMaximumWidth: CGFloat = 820
-    static let metricMaximumWidth: CGFloat = 340
+    static let dashboardMaximumWidth: CGFloat = 1680
+    static let contentMaximumWidth: CGFloat = 1040
+    static let metricMaximumWidth: CGFloat = 440
 }
 
 struct PulseCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
     var padding: CGFloat = 16
     var content: Content
     init(padding: CGFloat = 16, @ViewBuilder content: () -> Content) {
@@ -52,7 +52,29 @@ struct PulseCard<Content: View>: View {
     var body: some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
             .background(PulseTheme.surface, in: shape)
-            .overlay(shape.strokeBorder(contrast == .increased ? Color.primary : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false))
+            .overlay(PulseMetalEdge(radius: 12, highlighted: contrast == .increased ? .primary : nil))
+    }
+}
+
+/// A one-pixel machined edge, with the specular bevel kept inside the surface.
+struct PulseMetalEdge: View {
+    var radius: CGFloat = 12
+    var highlighted: Color?
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    private var pixel: CGFloat { 1 / max(1, displayScale) }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.strokeBorder(highlighted ?? PulseTheme.metalEdge, lineWidth: pixel)
+            .overlay {
+                shape.inset(by: pixel).strokeBorder(
+                    LinearGradient(stops: [
+                        .init(color: .white.opacity(colorScheme == .dark ? 0.19 : 0.95), location: 0),
+                        .init(color: .white.opacity(0.02), location: 0.28),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom), lineWidth: pixel)
+            }
+            .allowsHitTesting(false)
     }
 }
 
@@ -142,88 +164,109 @@ struct MetricCard: View {
         guard let sample = model.metrics[kind] else { return nil }
         return L10n.text(sample.origin == .watch ? "手表读数" : sample.origin == .cloud ? "云端记录" : "估算读数")
     }
+    private var series: MetricDaySeries? { model.series(for: kind) }
+    private var hasChart: Bool { MetricLayout.hasTelemetry(kind: kind, series: series) }
+    private var accent: Color { PulseTheme.color(kind) }
     var body: some View {
         Button { model.openMetric(kind) } label: {
-        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
-            HStack(alignment: .center, spacing: 6) {
-                MetricIcon(kind: kind).foregroundStyle(PulseTheme.color(kind))
-                Text(L10n.text(kind.title)).font(PulseTheme.font(size: compact ? 11 : 12.5, weight: .medium)).foregroundStyle(PulseTheme.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 4)
-                if !compact, let time = formattedTime {
-                    Text(time)
-                        .font(PulseTheme.font(size: 10)).monospacedDigit().foregroundStyle(PulseTheme.secondary.opacity(0.85))
-                        .fixedSize()
-                        .help(model.metrics[kind].map { L10n.text("更新时间") + " · " + $0.timestamp.formatted() } ?? "")
-                }
+            Group {
+                if hasChart { telemetry } else { precisionTile }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(L10n.text(model.display(kind)))
-                    .font(PulseTheme.font(size: compact ? 22 : model.cardSize.readingSize, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                if !compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1) }
+            .padding(cardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PulseTheme.surface, in: cardShape)
+            .overlay {
+                cardShape.fill(accent.opacity(hovered ? 0.055 : emphasized ? 0.025 : 0))
+                    .allowsHitTesting(false)
             }
-            if compact { Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 9)).foregroundStyle(PulseTheme.secondary) }
-            if kind.isOvernightHRV {
-                if kind == .hrvStatus {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Spacer(minLength: 0)
-                        Text(L10n.text("夜间状态 · 点击查看基线"))
-                            .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
-                    }.frame(height: compact ? 28 : model.cardSize.chartHeight, alignment: .bottomLeading)
-                } else {
-                    HRVTrendMiniChart(series: model.series(for: kind)).frame(height: compact ? 28 : model.cardSize.chartHeight)
-                }
-            } else if let timeline = kind.timelineKind {
-                MetricMiniChart(series: model.series(for: kind), kind: timeline, axes: !compact).equatable().frame(height: compact ? 28 : model.cardSize.chartHeight)
-            } else if !compact {
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer(minLength: 0)
-                    Text(L10n.text("当日汇总 · 点击查看"))
-                        .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary).lineLimit(1)
-                }.frame(height: model.cardSize.chartHeight, alignment: .bottomLeading)
-            }
-            if !compact {
-                Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    if let origin = originLabel {
-                        Text(origin)
-                            .font(PulseTheme.font(size: 10.5)).foregroundStyle(PulseTheme.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    if model.isStale(kind) || model.metricNotes[kind] != nil {
-                        Label(L10n.text(model.metricNotes[kind] ?? "已过期"), systemImage: "clock.badge.exclamationmark")
-                            .font(PulseTheme.font(size: 10, weight: .medium))
-                            .foregroundStyle(PulseTheme.warning)
-                            .lineLimit(1)
-                    }
-                }
-            }
-        }
-        .padding(cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: compact ? nil : .infinity, alignment: .topLeading)
-        .background {
-            cardShape
-                .fill(PulseTheme.surface)
-                .overlay {
-                    if emphasized {
-                        cardShape.fill(PulseTheme.color(kind).opacity(colorScheme == .dark ? 0.055 : 0.03)).allowsHitTesting(false)
-                    }
-                }
-                .overlay {
-                    cardShape
-                        .strokeBorder(contrast == .increased ? Color.primary : hovered ? PulseTheme.mint.opacity(0.7) : emphasized ? PulseTheme.color(kind).opacity(0.32) : PulseTheme.separator.opacity(colorScheme == .dark ? 0.85 : 0.65), lineWidth: 1).allowsHitTesting(false)
-                }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
+            .overlay(PulseMetalEdge(radius: compact ? 10 : 12,
+                highlighted: contrast == .increased ? .primary : hovered ? accent : nil))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
         }.buttonStyle(PulseRowButtonStyle()).onHover { hovered = $0 }
             .help(L10n.text("点击查看\(kind.title)的详细记录"))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.text(kind.title) + " · " + L10n.text(model.display(kind)) + " " + L10n.text(kind.unit))
             .accessibilityValue(accessibilityStatus).accessibilityHint(L10n.text("查看详情"))
+    }
+    private var iconBadge: some View {
+        MetricIcon(kind: kind)
+            .font(PulseTheme.font(size: compact ? 12 : 14, weight: .semibold))
+            .foregroundStyle(accent)
+            .frame(width: compact ? 26 : 30, height: compact ? 26 : 30)
+            .background(accent.opacity(colorScheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+    private var disclosure: some View {
+        Image(systemName: "arrow.up.right")
+            .font(PulseTheme.font(size: 10, weight: .semibold))
+            .foregroundStyle(hovered ? accent : PulseTheme.secondary)
+            .accessibilityHidden(true)
+    }
+    private var telemetry: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            HStack(spacing: 7) {
+                iconBadge
+                Text(kind.title).font(PulseTheme.font(size: compact ? 11 : 12, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                if !compact, let time = formattedTime {
+                    Text(time).font(PulseTheme.font(size: 10, design: .monospaced))
+                        .foregroundStyle(PulseTheme.secondary).fixedSize()
+                }
+                disclosure
+            }
+            reading(size: compact ? 22 : model.cardSize.readingSize)
+            Group {
+                if kind.isOvernightHRV {
+                    HRVTrendMiniChart(series: series)
+                } else {
+                    MetricMiniChart(series: series, kind: kind.timelineKind ?? kind, axes: !compact).equatable()
+                }
+            }
+            .frame(height: compact ? 28 : model.cardSize.chartHeight)
+            .background(alignment: .center) {
+                Rectangle().fill(PulseTheme.metalEdge.opacity(0.35)).frame(height: 0.5)
+            }
+            if !compact { metadata }
+        }
+    }
+    private var precisionTile: some View {
+        HStack(spacing: 10) {
+            iconBadge
+            VStack(alignment: .leading, spacing: 5) {
+                Text(kind.title).font(PulseTheme.font(size: compact ? 11 : 12, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Text(L10n.text(model.metricNotes[kind] ?? (model.isStale(kind) ? "已过期" : originLabel ?? "暂无数据")))
+                    .font(PulseTheme.font(size: 10))
+                    .foregroundStyle(model.isStale(kind) || model.metricNotes[kind] != nil ? PulseTheme.warning : PulseTheme.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 2)
+            reading(size: compact ? 20 : 24)
+            disclosure
+        }.frame(minHeight: compact ? 36 : 46)
+    }
+    private func reading(size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(L10n.text(model.display(kind)))
+                .font(PulseTheme.font(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+                .contentTransition(.numericText())
+                .lineLimit(1).minimumScaleFactor(0.65)
+            if !kind.unit.isEmpty {
+                Text(L10n.text(kind.unit)).font(PulseTheme.font(size: 10))
+                    .foregroundStyle(PulseTheme.secondary).lineLimit(1)
+            }
+        }
+    }
+    private var metadata: some View {
+        HStack(spacing: 6) {
+            if let origin = originLabel { Text(origin).lineLimit(1) }
+            Spacer(minLength: 0)
+            if model.isStale(kind) || model.metricNotes[kind] != nil {
+                Label(L10n.text(model.metricNotes[kind] ?? "已过期"), systemImage: "clock.badge.exclamationmark")
+                    .foregroundStyle(PulseTheme.warning).lineLimit(1)
+            }
+        }.font(PulseTheme.font(size: 10)).foregroundStyle(PulseTheme.secondary)
     }
     private var accessibilityStatus: String {
         var parts: [String] = []
